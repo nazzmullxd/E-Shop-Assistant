@@ -1,0 +1,51 @@
+# Private configuration and credentials
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Dependencies, builds, caches, and editor state
+node_modules/
+.next/
+out/
+build/
+dist/
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+*.py[cod]
+*.tsbuildinfo
+*.log
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+
+# Local history, backups, and generated acceptance evidence
+archives/
+legacy/
+docs/history/
+*.zip
+*.7z
+*.rar
+*.tar
+*.tar.gz
+*.tgz
+reports/
+backend/media-store/
+
+# LaTeX build intermediates. Keep the maintained source and PDF.
+*.aux
+*.fls
+*.fdb_latexmk
+*.synctex.gz

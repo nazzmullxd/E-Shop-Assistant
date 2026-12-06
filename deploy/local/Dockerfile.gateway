@@ -1,0 +1,6 @@
+# Loopback-facing reverse-proxy gateway; the Next.js server and API stay private.
+FROM nginx:1.27-alpine
+COPY deploy/local/nginx.next.conf /etc/nginx/conf.d/default.conf
+COPY deploy/local/legacy-link-bridge.html /usr/share/nginx/html/legacy-link-bridge.html
+COPY web/compatibility/legacy-route-bridge.mjs /usr/share/nginx/html/legacy-route-bridge.mjs
+EXPOSE 8080

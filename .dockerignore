@@ -1,0 +1,21 @@
+# No private settings, source history, or generated dependencies in build contexts.
+.git
+**/.git
+**/node_modules
+**/.next
+**/.env*
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/.mypy_cache
+**/.venv
+**/*.pyc
+**/*.tsbuildinfo
+**/*.log
+**/*.zip
+**/*.7z
+archives
+legacy
+docs/history
+backend/media-store
+reports

@@ -1,0 +1,17 @@
+# N06 browser / live FastAPI acceptance scenarios — NOT EXECUTED
+
+Requires npm installation, a running Next.js app, a *disposable* FastAPI/PostgreSQL stack with configured delivery zones, and controlled test customer accounts. Do not test against production orders; no seed data is added by this migration.
+
+1. Sign in with a verified customer; verify `/addresses` and `/checkout` are inaccessible to guest/staff and after logout. Check refresh-cookie restore, 401 refresh, private no-store semantics, network loss, and keyboard/mobile layouts.
+2. Add two real saved addresses, edit location/contact, set default, delete a non-default, delete default and confirm backend chooses another as specified. Try invalid phone, empty fields, long notes, malformed postal code. Verify no customer ID/body overposting.
+3. Use two customer accounts. Attempt another customer's address ID in `/addresses?edit=ID` and `/checkout?address_id=ID`; verify it is not displayed. Call the other customer's GET/PATCH/DELETE/default/serviceability/delivery quote directly and confirm backend returns 404/appropriate access denial.
+4. Check saved-address coverage and unsaved draft coverage for active, inactive, ambiguous and uncovered zones. A nonserviceable address can be saved but cannot check out. Confirm minimum-order and free-delivery thresholds from configured backend pricing.
+5. Fill cart with real variants. Compare merchandise subtotal, delivery zone fee and payable total with live API data, including fractional and whole variants. Confirm no checkout if cart is empty, out of stock, item inactive, delivery fee unavailable or quote read fails.
+6. Open two tabs or update stock/price/zone fee in manager between quote display and Place order. Verify changed preflight blocks submission, new quote is displayed and the backend still atomically rejects any race beyond preflight. Never trust client-submitted prices.
+7. Place one eligible COD order and verify one 201 receipt, `pending`/`unpaid`, immutable items/fee snapshots, converted cart and inventory reservations in the disposable database. Double-click submit; verify only one order and unchanged key. Verify no online payment was made or recorded.
+8. Simulate network drop after the server commits but before the POST response arrives, reload the **same tab**, verify the pending key survives; only a deliberate Same-Key Retry may issue a second HTTP request, and the server should replay the same persisted order (200 / `replayed=true`). Inspect browser session storage: metadata only, never access/refresh token.
+9. During an uncertain attempt use Review Recent Orders; verify the list contains owned orders only and cannot prove a missing order was not committed. With changed cart and a 409 on old key, leave the original attempt preserved for manual reconciliation; do not create a second order automatically.
+10. Attempt checkout with session storage unavailable or malformed pending metadata. New order action must fail closed. Try account switch and verify pending attempt metadata is scoped to the original customer and not replayed under another identity.
+11. Confirm original PHP/static frontend, baseline styling and Nginx deployment are unchanged, and run 360px/mobile + desktop screenshots for SmartStock parity. Execute `npm ci`, lint, semantic typecheck, build and the full browser suite only after npm can be installed.
+
+Acceptance state: **PENDING**. The dependency-free Node tests validate contracts/state algorithms with isolated mocks but do not substitute for these live checks.

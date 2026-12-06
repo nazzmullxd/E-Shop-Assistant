@@ -1,0 +1,19 @@
+/* Shared palette. Values intentionally match S02; distinct role accents are preserved. */
+:root {
+  --ss-ds-surface: #ffffff;
+  --ss-ds-text-muted: #475569;
+  --ss-ds-customer-action: #2459c5;
+  --ss-ds-border: #e2e8f0;
+  --ss-ds-catalog-action: #245ee9;
+  --ss-ds-customer-ink: #172640;
+  --ss-ds-storefront-border: #e1e7ef;
+  --ss-ds-manager-action: #245fe2;
+  --ss-ds-danger: #b42318;
+  --ss-ds-canvas: #f8fafc;
+  --ss-ds-border-strong: #cbd5e1;
+  --ss-ds-brand: #2563eb;
+  --ss-ds-text-subtle: #64748b;
+  --ss-ds-storefront-action: #235ee8;
+  --ss-ds-manager-ink: #17253d;
+  --ss-ds-customer-action-hover: #19479f;
+}

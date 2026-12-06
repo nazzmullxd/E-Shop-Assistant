@@ -1,0 +1,81 @@
+# N14 candidate stack. NOT a production release; default public gateway remains loopback-only.
+name: eshop-assistant-mvp
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: eshop_assistant
+      POSTGRES_USER: eshop
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Configure POSTGRES_PASSWORD in deploy/local/.env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../../database/postgresql:/bootstrap:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U eshop -d eshop_assistant"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks: [private]
+
+  api:
+    build:
+      context: ../..
+      dockerfile: deploy/local/Dockerfile.api
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Configure DATABASE_URL in deploy/local/.env}
+      MEDIA_STORAGE_ROOT: /data/media
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://127.0.0.1:8080,http://localhost:8080}
+    volumes:
+      - media:/data/media
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      # Startup must include database connectivity, not only ASGI liveness.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=7).read()"]
+      interval: 8s
+      timeout: 9s
+      retries: 12
+    networks: [private]
+
+  frontend:
+    build:
+      context: ../..
+      dockerfile: deploy/local/Dockerfile.frontend
+    restart: unless-stopped
+    environment:
+      API_INTERNAL_ORIGIN: http://api:8000
+      NODE_ENV: production
+      NEXT_TELEMETRY_DISABLED: "1"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/manager/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 6s
+      retries: 12
+      start_period: 20s
+    networks: [private]
+
+  gateway:
+    build:
+      context: ../..
+      dockerfile: deploy/local/Dockerfile.gateway
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MVP_PORT:-8080}:8080"
+    depends_on:
+      frontend:
+        condition: service_healthy
+    networks: [private]
+
+volumes:
+  pgdata:
+  media:
+networks:
+  private:
+    internal: false

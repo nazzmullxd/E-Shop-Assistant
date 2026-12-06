@@ -1,0 +1,177 @@
+[
+  {
+    "next": "/accept-staff-invitation",
+    "domain": "customer",
+    "source": "src/app/(customer)/accept-staff-invitation/page.tsx"
+  },
+  {
+    "next": "/account",
+    "domain": "customer",
+    "source": "src/app/(customer)/account/page.tsx"
+  },
+  {
+    "next": "/account/security",
+    "domain": "customer",
+    "source": "src/app/(customer)/account/security/page.tsx"
+  },
+  {
+    "next": "/account/verify-email-change",
+    "domain": "customer",
+    "source": "src/app/(customer)/account/verify-email-change/page.tsx"
+  },
+  {
+    "next": "/addresses",
+    "domain": "customer",
+    "source": "src/app/(customer)/addresses/page.tsx"
+  },
+  {
+    "next": "/assistant",
+    "domain": "customer",
+    "source": "src/app/(customer)/assistant/page.tsx"
+  },
+  {
+    "next": "/cart",
+    "domain": "customer",
+    "source": "src/app/(customer)/cart/page.tsx"
+  },
+  {
+    "next": "/checkout",
+    "domain": "customer",
+    "source": "src/app/(customer)/checkout/page.tsx"
+  },
+  {
+    "next": "/forgot-password",
+    "domain": "customer",
+    "source": "src/app/(customer)/forgot-password/page.tsx"
+  },
+  {
+    "next": "/login",
+    "domain": "customer",
+    "source": "src/app/(customer)/login/page.tsx"
+  },
+  {
+    "next": "/orders/[id]",
+    "domain": "customer",
+    "source": "src/app/(customer)/orders/[id]/page.tsx"
+  },
+  {
+    "next": "/orders",
+    "domain": "customer",
+    "source": "src/app/(customer)/orders/page.tsx"
+  },
+  {
+    "next": "/",
+    "domain": "customer",
+    "source": "src/app/(customer)/page.tsx"
+  },
+  {
+    "next": "/products/[slug]",
+    "domain": "customer",
+    "source": "src/app/(customer)/products/[slug]/page.tsx"
+  },
+  {
+    "next": "/products",
+    "domain": "customer",
+    "source": "src/app/(customer)/products/page.tsx"
+  },
+  {
+    "next": "/register",
+    "domain": "customer",
+    "source": "src/app/(customer)/register/page.tsx"
+  },
+  {
+    "next": "/reset-password",
+    "domain": "customer",
+    "source": "src/app/(customer)/reset-password/page.tsx"
+  },
+  {
+    "next": "/support",
+    "domain": "customer",
+    "source": "src/app/(customer)/support/page.tsx"
+  },
+  {
+    "next": "/verify-email",
+    "domain": "customer",
+    "source": "src/app/(customer)/verify-email/page.tsx"
+  },
+  {
+    "next": "/manager/assistant",
+    "domain": "manager",
+    "source": "src/app/manager/(workspace)/assistant/page.tsx"
+  },
+  {
+    "next": "/manager/auth-events",
+    "domain": "manager",
+    "source": "src/app/manager/(workspace)/auth-events/page.tsx"
+  },
+  {
+    "next": "/manager/categories",
+    "domain": "manager",
+    "source": "src/app/manager/(workspace)/categories/page.tsx"
+  },
+  {
+    "next": "/manager/delivery",
+    "domain": "manager",
+    "source": "src/app/manager/(workspace)/delivery/page.tsx"
+  },
+  {
+    "next": "/manager/inventory",
+    "domain": "manager",
+    "source": "src/app/manager/(workspace)/inventory/page.tsx"
+  },
+  {
+    "next": "/manager/knowledge",
+    "domain": "manager",
+    "source": "src/app/manager/(workspace)/knowledge/page.tsx"
+  },
+  {
+    "next": "/manager/orders/[id]",
+    "domain": "manager",
+    "source": "src/app/manager/(workspace)/orders/[id]/page.tsx"
+  },
+  {
+    "next": "/manager/orders",
+    "domain": "manager",
+    "source": "src/app/manager/(workspace)/orders/page.tsx"
+  },
+  {
+    "next": "/manager",
+    "domain": "manager",
+    "source": "src/app/manager/(workspace)/page.tsx"
+  },
+  {
+    "next": "/manager/products/[id]",
+    "domain": "manager",
+    "source": "src/app/manager/(workspace)/products/[id]/page.tsx"
+  },
+  {
+    "next": "/manager/products",
+    "domain": "manager",
+    "source": "src/app/manager/(workspace)/products/page.tsx"
+  },
+  {
+    "next": "/manager/security",
+    "domain": "manager",
+    "source": "src/app/manager/(workspace)/security/page.tsx"
+  },
+  {
+    "next": "/manager/support",
+    "domain": "manager",
+    "source": "src/app/manager/(workspace)/support/page.tsx"
+  },
+  {
+    "next": "/manager/support-assistant",
+    "domain": "manager",
+    "source": "src/app/manager/(workspace)/support-assistant/page.tsx"
+  },
+  {
+    "next": "/manager/team",
+    "domain": "manager",
+    "source": "src/app/manager/(workspace)/team/page.tsx"
+  },
+  {
+    "next": "/manager/login",
+    "domain": "manager",
+    "source": "src/app/manager/login/page.tsx"
+  }
+]

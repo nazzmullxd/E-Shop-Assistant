@@ -1,0 +1,40 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "target": "ES2017",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "lib": [
+      "esnext",
+      "dom",
+      "dom.iterable"
+    ],
+    "types": []
+  },
+  "files": [
+    "src/lib/assistant/assistant-client.ts",
+    "src/lib/auth/purchase-intent.ts",
+    "src/lib/auth/safe-return.ts",
+    "src/lib/cart/cart-client.ts",
+    "src/lib/checkout/checkout-client.ts",
+    "src/lib/manager/order-delivery-client.ts",
+    "src/lib/manager/workspace-access.ts",
+    "src/lib/manager/payment-presentation.ts",
+    "src/lib/orders/order-presentation.ts",
+    "src/lib/route-query.ts",
+    "src/lib/shared/resource-state.ts",
+    "src/lib/auth/customer-session.ts",
+    "src/lib/catalog/catalog-client.ts",
+    "src/lib/manager/catalog-admin-client.ts",
+    "src/lib/manager/inventory-client.ts",
+    "src/lib/manager/manager-session.ts",
+    "src/lib/orders/orders-client.ts",
+    "src/lib/shared/mutation-gate.ts",
+    "src/lib/support/support-client.ts",
+    "src/lib/assistant/management-client.ts",
+    "src/lib/account/account-client.ts",
+    "src/lib/manager/team-client.ts"
+  ]
+}

@@ -1,0 +1,2 @@
+# Optional browser acceptance runner. Install browser binaries separately.
+playwright==1.65.3

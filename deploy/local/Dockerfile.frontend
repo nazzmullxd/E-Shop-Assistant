@@ -1,0 +1,26 @@
+# N14: locked multi-stage Next.js standalone candidate; only Next.js source enters the image.
+# Run the full protected-source regression suite on the host/CI checkout before building.
+FROM node:22-alpine AS dependencies
+WORKDIR /app
+ENV NEXT_TELEMETRY_DISABLED=1
+COPY web/package*.json ./
+RUN test -f package-lock.json || (echo 'Missing web/package-lock.json: run npm install online, review and commit the lockfile before N14 cutover.' >&2; exit 1)
+RUN npm ci --ignore-scripts --no-audit --no-fund
+
+FROM node:22-alpine AS builder
+WORKDIR /app
+COPY --from=dependencies /app/node_modules ./node_modules
+COPY web/ ./
+# Next.js rewrites are resolved during the production build: use Docker DNS here.
+ENV NEXT_TELEMETRY_DISABLED=1 API_INTERNAL_ORIGIN=http://api:8000
+RUN npm run lint && npm run typecheck && npm run build
+
+FROM node:22-alpine AS runner
+WORKDIR /app
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
+RUN addgroup -S nextjs && adduser -S nextjs -G nextjs
+COPY --from=builder --chown=nextjs:nextjs /app/.next/standalone ./
+COPY --from=builder --chown=nextjs:nextjs /app/.next/static ./.next/static
+USER nextjs
+EXPOSE 3000
+CMD ["node", "server.js"]

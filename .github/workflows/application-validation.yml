@@ -1,0 +1,79 @@
+name: SmartStock â€” source, backend and locked build gates
+on:
+  workflow_dispatch:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  source-regressions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Python test requirements
+        run: python -m pip install -e "./backend[dev]"
+      - name: Install Nginx for gateway checks
+        run: sudo apt-get update -qq && sudo apt-get install -y nginx
+      - name: Run current-source and regression checks
+        run: python scripts/acceptance/acceptance.py --stage source --json-output n15-source-evidence.json
+      - name: Upload source evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: n15-source-evidence
+          path: n15-source-evidence.json
+          if-no-files-found: ignore
+  locked-nextjs-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run lockfile, npm ci, lint, typecheck and production build
+        run: python3 scripts/acceptance/acceptance.py --stage build --json-output n15-build-evidence.json
+      - name: Install isolated browser check dependencies
+        run: |
+          python -m pip install -r scripts/acceptance/browser-requirements.txt
+          python -m playwright install --with-deps chromium
+      - name: Verify production frontend account, staff and support-agent behavior
+        run: python scripts/acceptance/browser_account_flows.py --start-server
+      - name: Upload build evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: n15-build-evidence
+          path: n15-build-evidence.json
+          if-no-files-found: ignore
+  backend-regressions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install backend test dependencies
+        run: python -m pip install -e "./backend[dev]"
+      - name: Verify real loopback API startup
+        run: python scripts/acceptance/acceptance.py --stage runtime
+      - name: Run full non-integration backend and schema checks
+        run: python scripts/acceptance/acceptance.py --stage backend --json-output n15-backend-evidence.json
+      - name: Upload backend evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: n15-backend-evidence
+          path: n15-backend-evidence.json
+          if-no-files-found: ignore

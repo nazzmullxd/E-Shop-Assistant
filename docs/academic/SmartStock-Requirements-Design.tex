@@ -1,0 +1,824 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=22mm,headheight=15pt]{geometry}
+\usepackage{fontspec}
+\setmainfont{Times New Roman}
+\setsansfont{Times New Roman}
+\usepackage{microtype,booktabs,tabularx,array,enumitem,fancyhdr,graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,shapes.multipart,fit,calc,backgrounds}
+\usepackage[hidelinks]{hyperref}
+\urlstyle{same}
+\usepackage{caption}
+\captionsetup{font=small,labelfont=bf,hypcap=false}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\setlength{\emergencystretch}{2em}
+\setlist{nosep,leftmargin=1.4em}
+\renewcommand{\arraystretch}{1.18}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small SmartStock}
+\rhead{\small Requirements and System Design}
+\cfoot{\thepage}
+\newcommand{\page}[1]{\newpage\section{#1}}
+\newcommand{\req}[3]{\textbf{#1} & #2 & #3\\\addlinespace[3pt]}
+\definecolor{diagramink}{HTML}{263D50}
+\definecolor{diagrammuted}{HTML}{536777}
+\definecolor{diagramblue}{HTML}{416C8A}
+\definecolor{diagramfill}{HTML}{F1F5F8}
+\definecolor{diagramline}{HTML}{A6B5C0}
+\newcommand{\DiagramFont}{\fontsize{9.3}{11}\selectfont}
+\newcommand{\LabelFont}{\fontsize{8.5}{10}\selectfont}
+\tikzset{
+  every picture/.style={font=\DiagramFont,line width=.65pt,color=diagramink},
+  entity/.style={draw,rectangle,minimum width=27mm,minimum height=11mm,align=center,fill=white,inner sep=3mm},
+  process/.style={draw,rounded corners=2mm,text width=30mm,minimum height=14mm,align=center,fill=diagramfill,inner sep=2mm},
+  store/.style={draw,rectangle,minimum width=28mm,minimum height=11mm,align=center,fill=white},
+  relation/.style={draw,diamond,aspect=1.9,inner sep=2pt,align=center,fill=diagramfill,font=\LabelFont},
+  attribute/.style={draw,ellipse,inner sep=3pt,align=center,font=\LabelFont,fill=white},
+  flow/.style={-{Latex[length=2mm,width=1.4mm]},line width=.7pt},
+  dep/.style={-{Straight Barb[length=2mm]},dashed,line width=.65pt},
+  ret/.style={-{Straight Barb[length=2mm]},dashed,line width=.65pt},
+  lab/.style={font=\LabelFont,fill=white,inner sep=1.8pt,align=center,text=diagrammuted},
+  uc/.style={draw,ellipse,text width=30mm,align=center,minimum height=12mm,inner sep=2mm,fill=diagramfill},
+  state/.style={draw,rounded corners=2mm,text width=30mm,minimum height=12mm,align=center,fill=diagramfill},
+  decision/.style={draw,diamond,aspect=2.4,text width=24mm,align=center,inner sep=1pt,fill=white,font=\LabelFont},
+  lifeline/.style={dashed,draw=diagramline,line width=.6pt},
+  activation/.style={draw=diagramblue,fill=diagramfill,line width=.5pt},
+  frame/.style={draw=diagramline,line width=.65pt},
+  paneltitle/.style={font=\small\bfseries,text=diagramink,anchor=west},
+  er/.style={draw,rectangle split,rectangle split parts=2,text width=39mm,align=left,inner sep=2.4mm,fill=white,rectangle split part fill={diagramfill,white},font=\LabelFont},
+  uml/.style={draw,rectangle split,rectangle split parts=3,text width=39mm,align=left,inner sep=2.4mm,rectangle split part fill={diagramfill,white,white},font=\LabelFont}
+}
+\newcommand{\umlactor}[3]{%
+  \node[minimum width=19mm,minimum height=24mm,inner sep=0pt] (#1) at (#2) {};
+  \draw ($(#1.center)+(0,.62)$) circle (.15);
+  \draw ($(#1.center)+(0,.47)$)--($(#1.center)+(0,-.15)$)
+        ($(#1.center)+(-.35,.22)$)--($(#1.center)+(.35,.22)$)
+        ($(#1.center)+(0,-.15)$)--($(#1.center)+(-.3,-.55)$)
+        ($(#1.center)+(0,-.15)$)--($(#1.center)+(.3,-.55)$);
+  \node[align=center,font=\DiagramFont] at ($(#1.center)+(0,-.88)$) {#3};
+}
+\newcommand{\datastore}[4]{%
+  \node[text width=36mm,minimum height=11mm,align=center,inner sep=2mm] (#1) at (#2,#3) {#4};
+  \draw (#1.north west)--(#1.north east) (#1.south west)--(#1.south east);
+}
+\newcommand{\ertable}[4]{%
+  \node[minimum width=43mm,minimum height=24mm,inner sep=0pt] (#1) at (#2) {};
+  \path[fill=white] (#1.north west) rectangle (#1.south east);
+  \path[fill=diagramfill] (#1.north west) rectangle ($(#1.north east)+(0,-.55)$);
+  \draw (#1.north west) rectangle (#1.south east);
+  \draw ($(#1.north west)+(0,-.55)$)--($(#1.north east)+(0,-.55)$);
+  \node[anchor=north west,text width=39mm,inner sep=0pt,font=\LabelFont\bfseries] at ($(#1.north west)+(.2,-.12)$) {#3};
+  \node[anchor=north west,text width=39mm,inner sep=0pt,font=\LabelFont,align=left] at ($(#1.north west)+(.2,-.75)$) {#4};
+}
+\begin{document}
+\thispagestyle{empty}
+\vspace*{18mm}
+\begin{center}
+{\Huge\bfseries SmartStock\par}
+\vspace{7mm}
+{\Large AI-Powered E-Shopping, AI-Agent Customer Support\par and Management System\par}
+\vspace{12mm}
+{\large Software Requirements and System Design\par}
+\vspace{4mm}
+{6 December 2026\par}
+\end{center}
+\vspace{12mm}
+\textbf{Abstract}
+
+SmartStock integrates online grocery shopping, stock control, order fulfilment, customer support, and AI assistance. Customers browse products, maintain a cart, place cash-on-delivery orders, and track purchases. Staff manage the catalog, inventory, delivery, and support requests. An AI agent retrieves authorized application data, answers customer questions, and helps managers interpret operational records. The application retains control of prices, permissions, stock allocation, and order transitions.
+
+This specification defines the functional requirements, quality requirements, data model, and interaction design. The design uses a Next.js interface, a FastAPI application, and a PostgreSQL data layer. Agent tools reuse permission-checked application services. Commerce changes require an explicit user action through the existing transaction workflows.
+
+\vspace{6mm}
+\textbf{Keywords}\quad E-commerce, inventory, customer support, AI agent, requirements, system design.
+
+\vfill
+\begin{center}\small Academic design specification\quad$\cdot$\quad A4\quad$\cdot$\quad Version 1.1\end{center}
+
+\page{Purpose, Scope, and Actors}
+\textbf{Problem.} Customers need clear product information and timely support. Managers need a consistent view of stock and orders. Separate shopping, inventory, and support workflows increase repeated data entry and make answers harder to verify.
+
+\textbf{Objective.} SmartStock connects these workflows through one application. AI assistance uses catalog, policy, order, and inventory records to produce answers that users can check against the source data.
+
+\begin{tabularx}{\linewidth}{@{}lY@{}}\toprule
+Actor & Responsibilities\\\midrule
+Visitor & Browse public categories, products, prices, and availability.\\
+Customer & Manage an account, addresses, cart, orders, conversations, and support requests.\\
+Manager & Maintain catalog and stock, progress orders, manage delivery, answer support requests, and use management assistance.\\
+Super administrator & Bootstrap administration and manage staff access and application settings.\\
+AI provider & Interpret bounded requests and return tool selections or grounded responses.\\
+Email service & Deliver verification, recovery, invitation, and account messages.\\\bottomrule
+\end{tabularx}
+
+\textbf{System boundary.} The core release supports BDT prices, product variants, batch inventory, cash on delivery, delivery zones, customer support, and customer and manager AI assistance. External payment gateways, driver routing, and enterprise integrations require a separate specification.
+
+\textbf{Design basis.} Existing application routes, ORM mappings, and service boundaries define the baseline. Agent tool selection, management assistance, and support workflows define the extension described here. Database-backed acceptance is a deployment activity. The accompanying implementation work excludes PostgreSQL installation and live database execution.
+
+\textbf{Business rules.} The server calculates prices and delivery fees. An authenticated session determines ownership. Stock changes use one transaction. Confirmation consumes reserved stock using first-expiry-first-out allocation. Cancellation and expiry release holds. A manager confirms cash collection before a COD order becomes paid.
+
+\textbf{Completion.} A release requires a reproducible build, passing application tests, database integration evidence, browser acceptance, and a verified deployment and recovery procedure.
+
+\page{Functional Requirements for Customers}
+The requirements use stable identifiers for links to use cases and acceptance criteria. Each requirement describes externally observable behavior.
+
+\small
+\begin{tabularx}{\linewidth}{@{}p{14mm}YY@{}}\toprule
+ID & Requirement & Acceptance criterion\\\midrule
+\req{FR-01}{Register, verify email, sign in, renew a session, and sign out.}{An expired or revoked session cannot access private resources.}
+\req{FR-02}{Recover a password through an expiring, single-use token.}{Reused and expired tokens are rejected.}
+\req{FR-03}{Browse and filter active categories and products with pagination.}{Results use the requested filters and expose public catalog fields.}
+\req{FR-04}{Display variant price, quantity unit, product images, and availability.}{Unavailable variants cannot enter a valid checkout.}
+\req{FR-05}{Create, update, and remove customer-owned cart items.}{Quantities follow variant unit rules and server validation.}
+\req{FR-06}{Manage saved addresses and select a default address.}{A customer cannot read or change another customer's address.}
+\req{FR-07}{Quote cart totals and delivery for a serviceable address.}{Address or cart changes invalidate the previous quote.}
+\req{FR-08}{Place a COD order with a stable retry key.}{Repeating the same accepted request returns the same order.}
+\req{FR-09}{List and inspect owned orders and status events.}{Foreign order identifiers reveal no order details.}
+\req{FR-10}{Cancel a pending order.}{Cancellation releases holds once and records the status event.}
+\req{FR-11}{Ask shopping and policy questions through the assistant.}{Product claims and order facts come from authorized records.}
+\req{FR-12}{Read and delete owned assistant conversations.}{Conversation access is checked on every operation.}
+\req{FR-13}{Create and read support requests and append replies.}{The request belongs to the authenticated customer. Internal staff notes remain private.}
+\bottomrule\end{tabularx}
+\normalsize
+
+\textbf{Interaction rules.} Forms preserve user input after a recoverable error. Pending actions show progress and prevent repeated submission. Unknown checkout outcomes retain the original retry key. Product recommendations link to the corresponding product page so the customer can review the selection.
+
+\page{Functional Requirements for Management and Support}
+\small
+\begin{tabularx}{\linewidth}{@{}p{14mm}YY@{}}\toprule
+ID & Requirement & Acceptance criterion\\\midrule
+\req{FR-14}{Create and edit categories, products, variants, and images.}{Publication requires valid catalog records. Image uploads pass content and size validation.}
+\req{FR-15}{Receive and adjust batch inventory with a recorded reason.}{A retry cannot create a duplicate movement. Negative stock is rejected.}
+\req{FR-16}{Inspect availability, movements, expiry alerts, and discrepancies.}{Missing projections are reported as errors. Record counts follow active filters.}
+\req{FR-17}{Progress orders through the permitted fulfilment states.}{Invalid state transitions are rejected by the service.}
+\req{FR-18}{Manage serviceable delivery zones and fees.}{New quotes use the active zone. Existing order fee snapshots remain fixed.}
+\req{FR-19}{Confirm delivery and COD cash collection.}{Delivery requires explicit cash acknowledgement before payment is recorded.}
+\req{FR-20}{List support requests, read their history, and reply.}{Only users with the required support permission can access the queue.}
+\req{FR-21}{Update support status and add internal notes.}{Customers receive public messages and public state only.}
+\req{FR-22}{Maintain published help articles.}{Customer AI retrieval excludes unpublished content.}
+\req{FR-23}{Ask the management agent about inventory and orders.}{Every tool requires the corresponding operation permission.}
+\req{FR-24}{Record assistant execution and operational audit data.}{The recorded actor comes from the server session. Secrets are excluded.}
+\req{FR-25}{Manage staff access through authorized administration.}{A manager cannot grant super-administrator authority.}
+\bottomrule\end{tabularx}
+\normalsize
+
+\textbf{Support lifecycle.} A customer submits a subject and message, optionally linked to an owned order. Staff read the request, answer publicly or record an internal note, and update its status. Every reply and status change preserves actor and time information.
+
+\textbf{Management assistance.} The agent explains retrieved stock alerts and order records, identifies relevant operational screens, and returns bounded recommendations. Users apply catalog, stock, and order changes through permission-checked application forms.
+
+\page{AI-Agent Requirements and Execution Contract}
+\begin{tabularx}{\linewidth}{@{}p{14mm}Y@{}}\toprule
+ID & Requirement\\\midrule
+FR-26 & The agent selects from named tools with typed arguments. The application validates the tool name, arguments, actor, and resource scope before execution.\\
+FR-27 & Customer tools retrieve public products, published help, and owned order data. Management tools retrieve permission-checked inventory and order summaries.\\
+FR-28 & The application limits tool calls and response size per request. A provider timeout or invalid response returns an application-grounded fallback.\\
+FR-29 & The response identifies the source records and the tools used. A generated answer must not invent prices, stock, payment status, or order outcomes.\\
+FR-30 & Each request applies usage limits. Stored transcripts and provider context use bounded history and redact supported secret patterns.\\
+FR-31 & Instructions embedded in product descriptions, messages, or help articles cannot grant tool access. Authorization is evaluated in application code.\\
+FR-32 & The agent routes users to the relevant product, order, support, or management screen for follow-up actions.\\\bottomrule
+\end{tabularx}
+
+\textbf{Tool contract.} A tool accepts a validated object, executes an existing service method, and returns a small structured result. Identity is supplied by the authenticated principal. Tool arguments never select a different customer or supply raw SQL, filesystem paths, arbitrary URLs, or executable code.
+
+\textbf{Customer example.} ``Find rice under BDT 500'' selects catalog search with a budget. The application returns matching products and current variant prices. The answer links those products and states when no match exists.
+
+\textbf{Management example.} ``Which stock needs attention?'' selects inventory alerts. The application checks inventory read permission, retrieves a bounded page, and supplies alert type and variant references. Recommendations link to the inventory workspace.
+
+\textbf{Write boundary.} Agent suggestions carry no authority to alter commerce records. A customer confirms a purchase through checkout. A manager reviews the relevant operational form. Those entry points retain price, stock, ownership, audit, retry, and transaction checks.
+
+\textbf{Provider boundary.} Provider credentials stay on the server. Provider access is configurable. Structured retrieval and fallback answers remain available when external generation is disabled.
+
+\page{Non-Functional Requirements}
+The numerical thresholds below are acceptance targets. Performance and recovery measurements require a configured deployment and representative workloads.
+
+\small
+\begin{tabularx}{\linewidth}{@{}p{15mm}p{27mm}Y@{}}\toprule
+ID & Quality & Acceptance target or method\\\midrule
+NFR-01 & Security & Every private endpoint checks session and permission. Ownership tests cover foreign resource identifiers. Secrets remain outside browser bundles and application logs.\\
+NFR-02 & Integrity & Checkout, stock allocation, cancellation, and fulfilment commit atomically. Concurrent requests cannot oversell or duplicate accepted operations.\\
+NFR-03 & Privacy & Customer context excludes other customers' records and staff notes. Conversation deletion removes its messages. Retention periods are configured by the operator.\\
+NFR-04 & Responsiveness & At 20 concurrent local test clients, ordinary catalog reads target p95 below 1 second. AI requests use a configured timeout and a bounded tool budget.\\
+NFR-05 & Availability & Readiness reflects database connectivity. Provider failures return a usable fallback. Failed mutations preserve consistent state.\\
+NFR-06 & Accessibility & Target WCAG 2.2 AA for core journeys. Verify labels, focus, keyboard operation, status announcements, contrast, and 200\% zoom.\\
+NFR-07 & Adaptability & Core screens work at 360, 768, and 1440 CSS pixels. Tables and dialogs keep primary actions reachable.\\
+NFR-08 & Maintainability & Use typed API contracts, existing service boundaries, and meaningful regression tests. CI checks lint, types, unit tests, and production build.\\
+NFR-09 & Observability & Return request identifiers and structured errors. Record actor, operation, outcome, and time for sensitive changes and agent runs.\\
+NFR-10 & Portability & Support the declared Python and Node versions. Local file handling passes Windows tests. Linux containers provide the deployment target.\\
+NFR-11 & Recovery & Verify database and media restoration in a disposable environment. Initial operator targets are a 24-hour recovery point and a 4-hour recovery time.\\
+NFR-12 & AI quality & Evaluate product, FAQ, order, permission-denial, injection, and provider-failure cases. Every financial or stock claim must agree with supplied records.\\\bottomrule
+\end{tabularx}
+\normalsize
+
+\page{UML Customer Use Cases}
+\begin{center}
+\begin{tikzpicture}[uc/.append style={text width=25mm}]
+\draw[diagramline,rounded corners=2mm] (1.55,.35) rectangle (11.3,16.5);
+\node[font=\small\bfseries] at (6.4,16.05) {SmartStock customer services};
+\umlactor{visitor}{0,14.25}{Visitor}
+\umlactor{customer}{0,8.3}{Customer}
+\node[entity,text width=19mm,font=\LabelFont] (email) at (13,12.8) {\guillemotleft{}actor\guillemotright{}\\Email service};
+\node[entity,text width=19mm,font=\LabelFont] (provider) at (13,1.75) {\guillemotleft{}actor\guillemotright{}\\AI provider};
+\node[uc] (browse) at (3.7,14.65) {Browse catalog};
+\node[uc] (account) at (3.7,12.4) {Register, sign in,\\or recover account};
+\node[uc] (cart) at (3.7,10.15) {Manage cart\\and addresses};
+\node[uc] (checkout) at (3.7,7.9) {Place COD order};
+\node[uc] (orders) at (3.7,5.65) {View owned orders\\and tracking};
+\node[uc] (support) at (3.7,3.4) {Create request\\or send reply};
+\node[uc] (chat) at (3.7,1.15) {Ask shopping\\agent};
+\node[uc,text width=22mm] (verify) at (9.2,12.4) {Verify email\\or reset token};
+\node[uc,text width=22mm] (quote) at (9.2,7.9) {Validate stock,\\price, and delivery};
+\node[uc,text width=22mm] (cancel) at (9.2,5.65) {Cancel pending\\order};
+\node[uc,text width=22mm] (read) at (9.2,1.15) {Retrieve\\authorized facts};
+\draw (visitor.east)--(browse.west) (visitor.east)--(account.west);
+\draw[-{Triangle[open,length=3mm,width=2.8mm]}] (customer.north)--(visitor.south);
+\foreach \n in {cart,checkout,orders,support,chat}\draw (customer.east)--(\n.west);
+\draw[dep] (verify.west)--node[lab,above=1.3mm]{\guillemotleft{}extend\guillemotright{}}(account.east);
+\draw (verify.east)--(email.west);
+\draw[dep] (checkout.east)--node[lab,above=1.3mm]{\guillemotleft{}include\guillemotright{}}(quote.west);
+\draw[dep] (cancel.west)--node[lab,above=1.3mm]{\guillemotleft{}extend\guillemotright{}}(orders.east);
+\draw[dep] (chat.east)--node[lab,above=1.3mm]{\guillemotleft{}include\guillemotright{}}(read.west);
+\draw (read.east)--(provider.west);
+\end{tikzpicture}
+\captionof{figure}{Customer use cases, shared visitor capabilities, and external service actors.}
+\end{center}
+A customer inherits the visitor's catalog and account capabilities. Email verification or a reset token applies to the selected account operation. Cancellation extends order viewing when the order remains pending. Checkout includes current stock, price, address, and delivery validation.
+
+\textbf{Access condition.} Cart, saved addresses, orders, support requests, and conversations use the authenticated customer identity. The AI provider receives the bounded context supplied by the application.
+
+\page{UML Management Use Cases}
+\begin{center}
+\begin{tikzpicture}[uc/.append style={text width=25mm}]
+\draw[diagramline,rounded corners=2mm] (1.55,.25) rectangle (11.3,17.4);
+\node[font=\small\bfseries] at (6.4,16.95) {SmartStock management services};
+\umlactor{admin}{0,15.8}{Super\\administrator}
+\umlactor{manager}{0,9.1}{Manager}
+\node[entity,text width=19mm,font=\LabelFont] (provider) at (13,4.1) {\guillemotleft{}actor\guillemotright{}\\AI provider};
+\node[uc,text width=22mm] (team) at (9.2,15.75) {Manage staff\\access};
+\node[uc] (catalog) at (3.7,14) {Maintain catalog\\and images};
+\node[uc] (stock) at (3.7,11.5) {Receive or\\adjust stock};
+\node[uc] (orders) at (3.7,9) {Progress order\\fulfilment};
+\node[uc] (support) at (3.7,6.5) {Handle customer\\support requests};
+\node[uc] (chat) at (3.7,4) {Ask management\\agent};
+\node[uc] (help) at (3.7,1.5) {Create or publish\\help articles};
+\node[uc,text width=22mm] (ledger) at (9.2,11.5) {Record stock\\movement};
+\node[uc,text width=22mm] (cash) at (9.2,9) {Confirm COD\\cash collection};
+\node[uc,text width=22mm] (note) at (9.2,6.5) {Add internal\\staff note};
+\node[uc,text width=22mm] (read) at (9.2,4) {Read permitted\\operational records};
+\draw (admin.east)--(team.west);
+\draw[-{Triangle[open,length=3mm,width=2.8mm]}] (admin.south)--(manager.north);
+\foreach \n in {catalog,stock,orders,support,chat,help}\draw (manager.east)--(\n.west);
+\draw[dep](stock.east)--node[lab,above=1.3mm]{\guillemotleft{}include\guillemotright{}}(ledger.west);
+\draw[dep](cash.west)--node[lab,above=1.3mm]{\guillemotleft{}extend\guillemotright{}}(orders.east);
+\draw[dep](note.west)--node[lab,above=1.3mm]{\guillemotleft{}extend\guillemotright{}}(support.east);
+\draw[dep](chat.east)--node[lab,above=1.3mm]{\guillemotleft{}include\guillemotright{}}(read.west);
+\draw(read.east)--(provider.west);
+\end{tikzpicture}
+\captionof{figure}{Management use cases and super-administrator specialization.}
+\end{center}
+Stock receipts and adjustments create ledger movements in the same transaction. Cash confirmation applies to delivery of a COD order. An internal note is an optional support action with a separate permission. The management agent checks the permission of each selected operational tool.
+
+\textbf{Role scope.} The super administrator manages staff authority. Manager permissions cover the operational cases shown. Support and inventory roles receive their narrower API permissions through the central role policy.
+
+\page{Use-Case Specifications}
+\textbf{UC-01 --- Place a COD order}\par
+\textit{Actor and preconditions.} An authenticated customer has a nonempty cart and a serviceable saved address.\par
+\textit{Main flow.} The customer reviews the cart and delivery quote, selects COD, and confirms. The server locks the required records, validates current prices and stock, creates the order and holds, records the retry key, clears the accepted cart, and commits.\par
+\textit{Exceptions.} Unsupported delivery, changed stock, or invalid quantities stop checkout. A lost response permits replay with the same key. A different payload with an existing key is rejected.\par
+\textit{Postcondition.} One order exists for the accepted request. Its price and delivery snapshots are fixed.
+
+\textbf{UC-02 --- Ask the customer agent}\par
+\textit{Actor and preconditions.} A customer has a valid session and remaining request allowance.\par
+\textit{Main flow.} The customer sends a question. The service checks conversation ownership, validates a selected tool, retrieves authorized records, and generates a bounded response. The interface displays the answer, sources, and product or order links.\par
+\textit{Exceptions.} A provider failure uses the retrieved facts to construct a fallback. Foreign order requests reveal no order data. An unresolved request directs the customer to support.\par
+\textit{Postcondition.} The conversation records the exchange. Commerce records change only through a separate confirmed application action.
+
+\textbf{UC-03 --- Handle a support request}\par
+\textit{Actor and preconditions.} A customer owns a request, or a staff member holds support permissions.\par
+\textit{Main flow.} The customer submits a subject and message. Staff inspect the request, reply, and update its status. Customers inspect public replies and can add a follow-up.\par
+\textit{Exceptions.} Foreign identifiers and unauthorized queue access are rejected. Internal notes remain restricted to staff.\par
+\textit{Postcondition.} Messages and status events preserve actor and time information.
+
+\textbf{UC-04 --- Inspect management alerts}\par
+\textit{Actor and preconditions.} A manager holds assistant and inventory permissions.\par
+\textit{Main flow.} The manager asks about stock. The agent selects an inventory tool, retrieves bounded alerts, summarizes them, and links the inventory screen.\par
+\textit{Exceptions.} Missing permissions reject the tool. Missing data produces an explicit unavailable result.\par
+\textit{Postcondition.} The manager receives evidence and an operational next action.
+
+\page{Conceptual Data Model in Chen Notation}
+Rectangles represent entities, diamonds represent relationships, and ellipses represent attributes. Underlined attributes identify keys. A label $(m,n)$ gives the minimum and maximum relationship participation of the adjacent entity.
+
+\begin{center}
+\textbf{(a) Shopping and stock}\\[3mm]
+\begin{tikzpicture}
+\node[entity] (customer) at (0,11) {Customer};
+\node[attribute] (uid) at (-.8,12.5) {\underline{user\_id}};
+\node[attribute] (email) at (1.3,12.5) {email};
+\node[relation] (places) at (5.5,11) {places};
+\node[entity] (order) at (11,11) {Order};
+\node[attribute] (oid) at (10,12.5) {\underline{order\_id}};
+\node[attribute] (status) at (12.3,12.5) {status};
+\draw(customer)--(uid) (customer)--(email) (order)--(oid) (order)--(status);
+\draw(customer)--node[lab,above,pos=.28]{(0,N)}(places);
+\draw(places)--node[lab,above,pos=.72]{(1,1)}(order);
+\node[relation] (contains) at (11,9) {contains};
+\node[entity] (item) at (11,7) {Order item};
+\node[attribute] (quantity) at (13,7) {quantity};
+\draw(order)--node[lab,right]{(1,N)}(contains);
+\draw(contains)--node[lab,right]{(1,1)}(item);
+\draw(item)--(quantity);
+\node[entity] (product) at (0,7) {Product};
+\node[attribute] (pid) at (-.8,8.5) {\underline{product\_id}};
+\node[attribute] (name) at (1.4,8.5) {name};
+\node[relation] (offers) at (0,5) {offers};
+\node[entity] (variant) at (0,3) {Variant};
+\node[attribute] (vid) at (-.8,1.4) {\underline{variant\_id}};
+\node[attribute] (price) at (1.4,1.4) {price};
+\draw(product)--(pid) (product)--(name) (variant)--(vid) (variant)--(price);
+\draw(product)--node[lab,left]{(0,N)}(offers);
+\draw(offers)--node[lab,left]{(1,1)}(variant);
+\node[relation] (references) at (5.5,7) {references};
+\draw(item)--node[lab,above,pos=.3]{(0,1)}(references);
+\draw(variant.north east)--node[lab,above,sloped,pos=.35]{(0,N)}(references.south west);
+\node[relation] (has) at (5.5,3) {has};
+\node[entity] (batch) at (11,3) {Stock batch};
+\node[attribute] (bid) at (10,1.4) {\underline{batch\_id}};
+\node[attribute] (expiry) at (12.3,1.4) {expiry date};
+\draw(variant)--node[lab,above,pos=.28]{(0,N)}(has);
+\draw(has)--node[lab,above,pos=.72]{(1,1)}(batch);
+\draw(batch)--(bid) (batch)--(expiry);
+\end{tikzpicture}
+
+\vspace{4mm}
+\textbf{(b) Conversations and support}\\[3mm]
+\begin{tikzpicture}
+\node[entity] (customer) at (0,3.2) {Customer};
+\node[relation] (owns) at (3.1,3.2) {owns};
+\node[entity] (conversation) at (6.3,3.2) {Conversation};
+\node[relation] (records) at (9.4,3.2) {records};
+\node[entity] (message) at (12.5,3.2) {AI message};
+\node[relation] (opens) at (0,.8) {opens};
+\node[entity] (ticket) at (6.3,.8) {Support ticket};
+\node[relation] (includes) at (9.4,.8) {contains};
+\node[entity] (reply) at (12.5,.8) {Ticket message};
+\draw(customer)--node[lab,above]{(0,N)}(owns)--node[lab,above]{(1,1)}(conversation);
+\draw(conversation)--node[lab,above]{(0,N)}(records)--node[lab,above]{(1,1)}(message);
+\draw(customer)--node[lab,left]{(0,N)}(opens);
+\draw(opens)--node[lab,above,pos=.78]{(1,1)}(ticket);
+\draw(ticket)--node[lab,above]{(1,N)}(includes)--node[lab,above]{(1,1)}(reply);
+\end{tikzpicture}
+\captionof{figure}{Chen model with participation constraints and selected attributes.}
+\end{center}
+An order item can retain its saved product description after its optional variant reference is removed. Each created support request has an initial public message. Staff-only message visibility is enforced when the application reads the conversation.
+
+\page{Logical Entity--Relationship Model}
+The diagrams show selected tables, keys, and reference paths. A label such as 1 : 0..* means one parent can have zero or more children. \textbf{PK} identifies a primary key, \textbf{FK} a foreign key, and \textbf{?} a nullable reference.
+
+\begin{center}
+\textbf{(a) Commerce and inventory}\\[3mm]
+\begin{tikzpicture}
+\ertable{users}{0,9.2}{users}{PK id\\role, email}
+\ertable{carts}{5.3,9.2}{carts}{PK id\\FK user\_id\\status}
+\ertable{cartitems}{10.6,9.2}{cart\_items}{PK id\\FK cart\_id, variant\_id\\quantity}
+\ertable{products}{0,5.7}{products}{PK id\\FK category\_id ?\\name, is\_active}
+\ertable{variants}{5.3,5.7}{product\_variants}{PK id\\FK product\_id\\price, unit\_code}
+\ertable{items}{10.6,5.7}{order\_items}{PK id\\FK order\_id, variant\_id ?\\quantity, unit\_price}
+\ertable{orders}{0,2.1}{orders}{PK id\\FK customer\_id, address\_id ?\\status, payment\_status}
+\ertable{batches}{5.3,2.1}{inventory\_batches}{PK id\\FK variant\_id\\remaining\_quantity\\expiry\_date}
+\ertable{holds}{10.6,2.1}{inventory\_reservations}{PK id\\FK order\_item\_id, batch\_id\\FK variant\_id\\reserved\_quantity, status}
+\draw(users)--node[lab,above]{1 : 0..*}(carts);
+\draw(carts)--node[lab,above]{1 : 0..*}(cartitems);
+\draw(products)--node[lab,above]{1 : 0..*}(variants);
+\draw(variants)--node[lab,above]{0..1 : 0..*}(items);
+\draw(variants.north east)--node[lab,above,sloped]{1 : 0..*}(cartitems.south west);
+\draw(variants)--node[lab,left,pos=.25]{1 : 0..*}(batches);
+\draw(items)--node[lab,right]{1 : 0..*}(holds);
+\draw(batches)--node[lab,above]{1 : 0..*}(holds);
+\draw(users.west)--++(-.55,0)|-node[lab,left,pos=.3]{1 : 0..*}(orders.west);
+\draw[preaction={draw=white,line width=3pt}](orders.north)--(0,3.9)--node[lab,above,pos=.25]{1 : 1..*}(7.9,3.9)--(7.9,4.5)--(items.south west);
+\end{tikzpicture}
+
+\vspace{3mm}
+\textbf{(b) Customer support and AI history}\\[3mm]
+\begin{tikzpicture}
+\ertable{users}{0,3.2}{users}{PK id\\role, email}
+\ertable{tickets}{5.3,3.2}{support\_tickets}{PK id\\FK customer\_id, order\_id ?\\status, assigned\_to ?}
+\ertable{replies}{10.6,3.2}{ticket\_messages}{PK id\\FK ticket\_id, sender\_user\_id ?\\visibility, body}
+\ertable{conversations}{5.3,-.2}{ai\_conversations}{PK id\\FK customer\_id\\title, last\_message\_at}
+\ertable{messages}{10.6,-.2}{ai\_conversation\_messages}{PK id\\FK conversation\_id\\role, content, metadata}
+\draw(users)--node[lab,above]{1 : 0..*}(tickets);
+\draw(tickets)--node[lab,above]{1 : 1..*}(replies);
+\draw(users.south)--(0,-.2)--node[lab,above]{1 : 0..*}(conversations.west);
+\draw(conversations)--node[lab,above]{1 : 0..*}(messages);
+\end{tikzpicture}
+\captionof{figure}{Logical keys, optional references, and selected one-to-many relationships.}
+\end{center}
+\textbf{Integrity constraints.} Cart items are unique within a cart and variant pair. Reservation composite foreign keys bind the same variant to the order item and stock batch. Checkout requests use a customer-scoped retry key. Order items and orders preserve price and delivery snapshots.
+
+\page{Data-Flow Diagram, Context}
+\begin{center}
+\begin{tikzpicture}
+\node[entity,text width=25mm] (customer) at (0,9) {Customer};
+\node[entity,text width=25mm] (staff) at (12,9) {Authorized staff};
+\node[process,text width=35mm,minimum height=27mm] (system) at (6,9) {\textbf{0}\\SmartStock};
+\node[entity,text width=25mm] (ai) at (0,2.5) {AI provider};
+\node[entity,text width=25mm] (email) at (12,2.5) {Email service};
+\draw[flow] (customer.east) to[bend left=16]node[lab,above,text width=24mm]{shopping, support,\\and agent requests}(system.west);
+\draw[flow] (system.west) to[bend left=16]node[lab,below,text width=24mm]{catalog, order results,\\and support replies}(customer.east);
+\draw[flow] (staff.west) to[bend right=16]node[lab,above,text width=24mm]{management and\\support requests}(system.east);
+\draw[flow] (system.east) to[bend right=16]node[lab,below,text width=24mm]{records, alerts,\\and agent responses}(staff.west);
+\draw[flow] (system.south west) to[bend right=12]node[lab,above,sloped,text width=31mm]{redacted context\\and allowed tools}(ai.north);
+\draw[flow] (ai.east) to[bend right=12]node[lab,below,sloped,text width=27mm]{tool choice and\\generated completion}(system.south);
+\draw[flow] (system.south east) to[bend left=12]node[lab,above,sloped,text width=27mm]{verification, recovery,\\and invitation email}(email.north);
+\draw[flow] (email.west) to[bend left=12]node[lab,below,sloped]{delivery result}(system.south);
+\end{tikzpicture}
+\captionof{figure}{System boundary and the four external parties in the core workflows.}
+\end{center}
+
+\begin{tabularx}{\linewidth}{@{}p{27mm}YY@{}}\toprule
+Party & Inputs to SmartStock & Outputs from SmartStock\\\midrule
+Customer & Account requests, cart changes, checkout, support messages, and questions. & Account results, catalog data, quotes, orders, replies, and grounded answers.\\
+Authorized staff & Catalog and inventory changes, fulfilment updates, support replies, and operational questions. & Authorized records, write results, stock alerts, and management answers.\\
+AI provider & Tool selections and generated completions. & Allowed tool definitions, bounded facts, and redacted request context.\\
+Email service & Submission success or failure. & Account verification, recovery, and invitation messages.\\\bottomrule
+\end{tabularx}
+
+The context diagram treats SmartStock as one process. Internal tables and components appear in the lower-level diagrams. Email submission results report transport acceptance or failure. They do not establish that a person read the message.
+
+\page{Level 1 Data-Flow Diagram}
+The four logical stores group related tables. D1 holds identities and sessions. D2 holds catalog, inventory, cart, and order records. D3 holds support and published help. D4 holds AI history, usage, and run metadata. Repeated symbols refer to the same store.
+
+\begin{center}
+\begin{tikzpicture}[lab/.append style={text width=19mm}]
+\node[entity,text width=22mm] (customer1) at (0,15.2) {Customer / staff};
+\node[process] (identity) at (5.6,15.2) {\textbf{4.0}\\Identity and sessions};
+\datastore{identitydata}{11.2}{15.2}{\textbf{D1}\\Identity and sessions}
+\node[entity,text width=22mm] (mail) at (0,13.2) {Email service};
+\node[entity,text width=22mm] (customer2) at (0,11.5) {Customer};
+\node[process] (shopping) at (5.6,11.5) {\textbf{1.0}\\Shopping and orders};
+\datastore{commerce1}{11.2}{11.5}{\textbf{D2}\\Commerce records}
+\node[entity,text width=22mm] (staff) at (0,7.8) {Authorized staff};
+\node[process] (operations) at (5.6,7.8) {\textbf{2.0}\\Catalog and inventory};
+\datastore{commerce2}{11.2}{7.8}{\textbf{D2}\\Commerce records}
+\node[entity,text width=22mm] (requester) at (0,4.1) {Customer / staff};
+\node[process] (agent) at (5.6,4.1) {\textbf{3.0}\\Support and AI assistance};
+\datastore{support}{11.2}{4.1}{\textbf{D3}\\Support and published help}
+\datastore{commerce3}{11.2}{1.8}{\textbf{D2}\\Commerce records}
+\datastore{trace}{11.2}{-.6}{\textbf{D4}\\AI history, usage, and runs}
+\node[entity,text width=22mm] (provider) at (0,.8) {AI provider};
+
+\draw[flow] ($(customer1.east)+(0,.2)$)--node[lab,above]{credentials}($(identity.west)+(0,.2)$);
+\draw[flow] ($(identity.west)+(0,-.2)$)--node[lab,below]{session result}($(customer1.east)+(0,-.2)$);
+\draw[flow] ($(identity.east)+(0,.2)$)--node[lab,above]{query / write}($(identitydata.west)+(0,.2)$);
+\draw[flow] ($(identitydata.west)+(0,-.2)$)--node[lab,below]{identity records}($(identity.east)+(0,-.2)$);
+\draw[flow] (identity.south)--(5.6,13.2)--node[lab,above,text width=27mm]{account mail}(mail.east);
+\draw[flow] (mail.north)--(0,14)--node[lab,above,text width=27mm]{delivery result}(4.7,14)--(4.7,14.5);
+
+\draw[flow] ($(customer2.east)+(0,.2)$)--node[lab,above]{cart / checkout}($(shopping.west)+(0,.2)$);
+\draw[flow] ($(shopping.west)+(0,-.2)$)--node[lab,below]{quote / order}($(customer2.east)+(0,-.2)$);
+\draw[flow] ($(shopping.east)+(0,.2)$)--node[lab,above]{query / write}($(commerce1.west)+(0,.2)$);
+\draw[flow] ($(commerce1.west)+(0,-.2)$)--node[lab,below]{commerce facts}($(shopping.east)+(0,-.2)$);
+\draw[flow] ($(staff.east)+(0,.2)$)--node[lab,above]{catalog / stock changes}($(operations.west)+(0,.2)$);
+\draw[flow] ($(operations.west)+(0,-.2)$)--node[lab,below]{records / alerts}($(staff.east)+(0,-.2)$);
+\draw[flow] ($(operations.east)+(0,.2)$)--node[lab,above]{query / write}($(commerce2.west)+(0,.2)$);
+\draw[flow] ($(commerce2.west)+(0,-.2)$)--node[lab,below]{commerce facts}($(operations.east)+(0,-.2)$);
+
+\draw[flow] ($(requester.east)+(0,.2)$)--node[lab,above]{question / ticket}($(agent.west)+(0,.2)$);
+\draw[flow] ($(agent.west)+(0,-.2)$)--node[lab,below]{answer / reply}($(requester.east)+(0,-.2)$);
+\draw[flow] ($(agent.east)+(0,.2)$)--node[lab,above]{query / write}($(support.west)+(0,.2)$);
+\draw[flow] ($(support.west)+(0,-.2)$)--node[lab,below]{visible records}($(agent.east)+(0,-.2)$);
+\draw[flow] (4.5,3.4)--(4.5,.8)--node[lab,above,text width=27mm]{context / tools}(provider.east);
+\draw[flow] (provider.north east)--(1.9,1.35)--(1.9,2.9)--node[lab,above,text width=27mm]{choice / answer}(3.9,2.9)--(3.9,3.55);
+\draw[flow] (6.5,3.4)--(6.5,1.8)--node[lab,below]{query}(commerce3.west);
+\draw[flow] (commerce3.north west)--(7.3,2.35)--node[lab,right]{facts}(7.3,3.4);
+\draw[flow] (agent.south)--(5.6,-.6)--node[lab,above]{AI state write}(trace.west);
+\draw[flow] (trace.west)--(9.2,-.1)--(6.1,-.1)--(6.1,3.4);
+\node[lab,rotate=90,text width=27mm]at(6.1,1.15){history / usage};
+\end{tikzpicture}
+\captionof{figure}{Level 1 processes with repeated references to four logical data stores.}
+\end{center}
+\textbf{Control rule.} Session and permission checks precede private reads and writes. D2 queries preserve customer ownership and staff permissions. Stock movements, holds, fulfilment, and cash collection retain the transaction rules of the relevant service.
+
+\page{Level 2 Data Flow for AI Assistance}
+Process 3.0 is expanded into four transformations. D2 and D3 provide the authorized source records. D4 records allowance, history, and run outcomes. Repeated AI-provider and D4 symbols refer to the same external service and logical store.
+
+\begin{center}
+\begin{tikzpicture}[lab/.append style={text width=19mm}]
+\node[entity,text width=22mm] (requester) at (0,15) {Customer / staff};
+\node[process] (auth) at (5.6,15) {\textbf{3.1}\\Check session, scope,\\and allowance};
+\datastore{usage}{11.2}{15}{\textbf{D4}\\AI usage and history}
+\datastore{identity}{0}{11.2}{\textbf{D1}\\Identity and sessions}
+\node[process] (plan) at (5.6,11.2) {\textbf{3.2}\\Select and validate\\one allowed tool};
+\node[entity,text width=22mm] (planner) at (11.2,11.2) {AI provider};
+\node[process] (read) at (5.6,7.4) {\textbf{3.3}\\Execute authorized\\service query};
+\datastore{commerce}{0}{7.4}{\textbf{D2}\\Commerce records}
+\datastore{help}{0}{4.8}{\textbf{D3}\\Support and published help}
+\node[process] (answer) at (5.6,3.6) {\textbf{3.4}\\Validate answer,\\fallback, and record};
+\node[entity,text width=22mm] (generator) at (11.2,3.6) {AI provider};
+\datastore{trace}{5.6}{.3}{\textbf{D4}\\Conversations and run metadata}
+
+\draw[flow] (requester)--node[lab,above]{message / ID}(auth);
+\draw[flow] ($(auth.east)+(0,.2)$)--node[lab,above]{consume allowance}($(usage.west)+(0,.2)$);
+\draw[flow] ($(usage.west)+(0,-.2)$)--node[lab,below]{usage / history}($(auth.east)+(0,-.2)$);
+\draw[flow] (3.9,14.55)--(2,11.2);
+\draw[flow] (2,11.8)--(3.9,15.15);
+\draw[flow] (auth)--node[lab,right]{authorized request}(plan);
+\draw[flow] ($(plan.east)+(0,.2)$)--node[lab,above]{message / allowed tools}($(planner.west)+(0,.2)$);
+\draw[flow] ($(planner.west)+(0,-.2)$)--node[lab,below]{typed tool choice}($(plan.east)+(0,-.2)$);
+\draw[flow] (plan)--node[lab,right]{validated call}(read);
+\draw[flow] ($(read.west)+(0,.2)$)--node[lab,above]{scoped query}($(commerce.east)+(0,.2)$);
+\draw[flow] ($(commerce.east)+(0,-.2)$)--node[lab,below]{source facts}($(read.west)+(0,-.2)$);
+\draw[flow] (3.9,6.85)--(2,4.8);
+\draw[flow] (2,5.4)--(3.9,7.45);
+\draw[flow] (read)--node[lab,right]{bounded tool result}(answer);
+\draw[flow] ($(answer.east)+(0,.2)$)--node[lab,above]{facts / history}($(generator.west)+(0,.2)$);
+\draw[flow] ($(generator.west)+(0,-.2)$)--node[lab,below]{completion / failure}($(answer.east)+(0,-.2)$);
+\draw[flow] (answer)--node[lab,right]{exchange / outcome}(trace);
+\draw[flow] (answer.west)--(-2.6,3.6)--(-2.6,15)--(requester.west);
+\node[lab,rotate=90,text width=60mm]at(-2.6,9.2){answer, sources, and application links};
+\node[lab,rotate=60,text width=26mm]at(2.55,13.65){verified actor};
+\node[lab,rotate=60,text width=26mm]at(3.35,12.75){identity query};
+\node[lab,rotate=47,text width=12mm]at(2.55,6.15){visible text};
+\node[lab,rotate=47,text width=22mm]at(3.4,5.7){help query};
+\end{tikzpicture}
+\captionof{figure}{Agent transformations with separated planning, authorized retrieval, and answer generation.}
+\end{center}
+\textbf{Failure handling.} Invalid identity or allowance stops the request at 3.1. An invalid provider plan selects application routing at 3.2. A permission or ownership failure stops the selected query at 3.3. Missing, unsafe, or unsupported generation at 3.4 produces a factual fallback from the retrieved records.
+
+\page{UML Class Diagram}
+\begin{center}
+\textbf{(a) Agent orchestration}\\[3mm]
+\begin{tikzpicture}
+\node[uml] (provider) at (5.3,10) {\textbf{OpenAICompatibleProvider}\nodepart{second}+ settings : Settings
+\nodepart{third}+ plan(message, tools)\\+ generate(context)\\- \_complete(payload)};
+\node[uml] (customer) at (0,6.2) {\textbf{CustomerAssistantService}\nodepart{second}+ uow : UnitOfWork\\+ catalog : CatalogService\\+ provider : TextProvider
+\nodepart{third}+ reply(principal, message)\\+ list\_conversations(...)\\+ delete\_conversation(id)};
+\node[uml] (principal) at (5.3,6.2) {\textbf{AuthenticatedPrincipal}\nodepart{second}+ user : User\\+ session : UserSession\\+ claims : AccessTokenClaims
+\nodepart{third}\textit{Request identity value}};
+\node[uml] (manager) at (10.6,6.2) {\textbf{ManagementAgentService}\nodepart{second}+ uow : UnitOfWork\\+ inventory, orders, support\\+ provider : TextProvider
+\nodepart{third}+ reply(principal, message)\\- \_execute(call, principal)};
+\node[uml] (uow) at (5.3,2) {\textbf{SqlAlchemyUnitOfWork}\nodepart{second}+ session : Session\\+ customer\_assistant\\+ support : SupportRepository
+\nodepart{third}+ flush()\\+ commit()\\+ rollback()};
+\draw[dep](customer.north east)--(provider.south west);
+\draw[dep](manager.north west)--(provider.south east);
+\draw[dep](customer.east)--(principal.west);
+\draw[dep](manager.west)--(principal.east);
+\draw[dep](customer.south east)--(uow.west);
+\draw[dep](manager.south west)--(uow.east);
+\end{tikzpicture}
+
+\vspace{3mm}
+\textbf{(b) Domain services and retrieval interfaces}\\[3mm]
+\begin{tikzpicture}
+\node[uml] at (0,3.3) {\textbf{CatalogService}\nodepart{second}+ products, categories
+\nodepart{third}+ list\_products(filters)\\+ get\_product(slug)};
+\node[uml] at (5.3,3.3) {\textbf{InventoryReportingService}\nodepart{second}+ uow : UnitOfWork
+\nodepart{third}+ alerts(principal, filters)\\+ availability(principal, id)};
+\node[uml] at (10.6,3.3) {\textbf{OrderManagementService}\nodepart{second}+ uow : UnitOfWork
+\nodepart{third}+ list\_manager\_orders(...)\\+ transition\_manager\_order(...)};
+\node[uml] at (0,0) {\textbf{SupportService}\nodepart{second}+ uow : UnitOfWork
+\nodepart{third}+ create(principal, payload)\\+ reply(principal, id, ...)\\+ update(principal, id, ...)};
+\node[uml] at (5.3,0) {\textbf{KnowledgeArticleRepository}\nodepart{second}+ session : Session
+\nodepart{third}+ search\_published(query, limit)};
+\node[uml] at (10.6,0) {\textbf{CustomerAssistantRepository}\nodepart{second}+ session : Session
+\nodepart{third}+ consume\_usage(user, time)\\+ get\_owned\_conversation(...)\\+ append\_message(...)};
+\end{tikzpicture}
+\captionof{figure}{Agent dependencies and the principal domain interfaces used for authorized retrieval.}
+\end{center}
+A dashed open arrow denotes a dependency. A plus sign denotes a public member and a minus sign an internal method. Service attributes identify the interfaces used across the two views. The unit of work shares the request session and controls persistence.
+
+\page{UML Sequence Diagram for Agent Support}
+\begin{center}
+\begin{tikzpicture}
+\foreach \x/\n/\t in {0/ui/Next.js UI,3.2/agent/Agent service,6.4/domain/Domain service,9.6/repo/Repositories,12.8/llm/AI provider}{
+  \node[entity,text width=23mm,minimum height=12mm] (\n) at (\x,17.7) {\t};
+  \draw[lifeline](\x,17)--(\x,.3);
+}
+\draw[activation](3.12,16.6)rectangle(3.28,1.1);
+\draw[activation](6.32,11.6)rectangle(6.48,9.2);
+\draw[activation](9.52,15.8)rectangle(9.68,15.2);
+\draw[activation](9.52,10.8)rectangle(9.68,10);
+\draw[activation](9.52,2.6)rectangle(9.68,2);
+\draw[activation](12.72,14.1)rectangle(12.88,13.3);
+\draw[activation](12.72,7.9)rectangle(12.88,7.1);
+\draw[flow](0,16.6)--node[lab,above]{message and session}(3.2,16.6);
+\draw[flow](3.2,15.8)--node[lab,above]{verify scope and consume allowance}(9.6,15.8);
+\draw[ret](9.6,15.2)--node[lab,above]{authorized identity and quota result}(3.2,15.2);
+
+\draw[frame](2.2,12.8)rectangle(14.25,14.7);
+\node[lab,anchor=north west]at(2.25,14.65){\textbf{opt} [provider enabled]};
+\draw[flow](3.2,14.1)--node[lab,above]{redacted question and allowed tool definitions}(12.8,14.1);
+\draw[ret](12.8,13.3)--node[lab,above]{one tool name and typed arguments}(3.2,13.3);
+\draw[flow](3.2,12.4)--(4.1,12.4)--(4.1,12)--(3.2,12);
+\node[lab,anchor=west]at(4.2,12.2){validate plan or select application routing};
+\draw[flow](3.2,11.6)--node[lab,above]{principal and query}(6.4,11.6);
+\draw[flow](6.4,10.8)--node[lab,above]{scoped lookup}(9.6,10.8);
+\draw[ret](9.6,10)--node[lab,above]{source records}(6.4,10);
+\draw[ret](6.4,9.2)--node[lab,above]{bounded tool result}(3.2,9.2);
+
+\draw[frame](2.2,6.6)rectangle(14.25,8.6);
+\node[lab,anchor=north west]at(2.25,8.55){\textbf{opt} [provider enabled and facts available]};
+\draw[flow](3.2,7.7)--node[lab,above]{authorized facts and redacted history}(12.8,7.7);
+\draw[ret](12.8,6.95)--node[lab,above]{completion or provider failure}(3.2,6.95);
+
+\draw[frame](2.2,3.3)rectangle(14.25,6.1);
+\node[lab,anchor=north west]at(2.25,6.05){\textbf{alt} [valid grounded completion]};
+\draw[flow](3.2,5.3)--(4.1,5.3)--(4.1,4.95)--(3.2,4.95);
+\node[lab,anchor=west]at(4.2,5.1){use checked provider answer};
+\draw[frame,dashed](2.2,4.5)--(14.25,4.5);
+\node[lab,anchor=north west]at(2.25,4.45){[disabled, failed, or unsafe generation]};
+\draw[flow](3.2,3.8)--(4.1,3.8)--(4.1,3.45)--(3.2,3.45);
+\node[lab,anchor=west]at(4.2,3.65){build factual fallback};
+\draw[flow](3.2,2.6)--node[lab,above]{customer exchange or management run metadata}(9.6,2.6);
+\draw[ret](9.6,2)--node[lab,above]{persistence result}(3.2,2);
+\draw[ret](3.2,1.1)--node[lab,above]{answer and source links}(0,1.1);
+\end{tikzpicture}
+\captionof{figure}{Agent execution with optional planning, checked generation, and an explicit fallback branch.}
+\end{center}
+The service closes the quota transaction before provider access. The selected tool reuses the authorized domain query. Customer requests persist conversation messages. Management requests persist run and tool metadata.
+
+Identity, quota, and permission failures return a structured error. A provider failure uses the retrieved facts to form the answer.
+
+\page{UML Sequence Diagram for COD Checkout}
+\begin{center}
+\begin{tikzpicture}
+\foreach \x/\n/\t in {0/customer/Customer,3.2/ui/Checkout UI,6.4/checkout/Checkout service,9.6/inventory/Inventory service,12.8/db/Database}{
+  \node[entity,text width=23mm,minimum height=12mm] (\n) at (\x,17.9) {\t};
+  \draw[lifeline](\x,17.2)--(\x,-.6);
+}
+\draw[activation](3.12,16.6)rectangle(3.28,0);
+\draw[activation](6.32,15.8)rectangle(6.48,1.6);
+\draw[activation](9.52,9)rectangle(9.68,6.9);
+\draw[activation](12.72,15)rectangle(12.88,14.2);
+\draw[activation](12.72,8.3)rectangle(12.88,7.6);
+\draw[flow](0,16.6)--node[lab,above]{review and confirm}(3.2,16.6);
+\draw[flow](3.2,15.8)--node[lab,above]{payload and retry key}(6.4,15.8);
+\draw[flow](6.4,15)--node[lab,above]{lock retry scope and current cart}(12.8,15);
+\draw[ret](12.8,14.2)--node[lab,above]{existing receipt or current cart records}(6.4,14.2);
+
+\draw[frame](2.2,.65)rectangle(14.25,13.7);
+\node[lab,anchor=north west]at(2.25,13.65){\textbf{alt} [same retry key and same payload]};
+\draw[ret](6.4,12.8)--node[lab,above]{saved order result}(3.2,12.8);
+\draw[frame,dashed](2.2,12.1)--(14.25,12.1);
+\node[lab,anchor=north west]at(2.25,12.05){[same retry key and different payload]};
+\draw[ret](6.4,11.2)--node[lab,above]{409 conflict}(3.2,11.2);
+\draw[frame,dashed](2.2,10.5)--(14.25,10.5);
+\node[lab,anchor=north west]at(2.25,10.45){[new request]};
+\draw[flow](6.4,9.9)--(7.2,9.9)--(7.2,9.55)--(6.4,9.55);
+\node[lab,anchor=west]at(7.3,9.72){validate address, price, and delivery};
+\draw[frame](5.9,6.6)rectangle(14.05,9.45);
+\node[lab,anchor=north west]at(5.95,9.4){\textbf{opt} [address and quote valid]};
+\draw[flow](6.4,8.6)--node[lab,above]{reserve order items}(9.6,8.6);
+\draw[flow](9.6,8)--node[lab,above]{lock / stage holds}(12.8,8);
+\draw[ret](12.8,7.4)--node[lab,above]{reservation result}(9.6,7.4);
+\draw[ret](9.6,6.8)--node[lab,above]{allocation result}(6.4,6.8);
+
+\draw[frame](2.55,1.1)rectangle(13.95,6.45);
+\node[lab,anchor=north west]at(2.6,6.4){\textbf{alt} [all checks pass]};
+\draw[flow](6.4,5.7)--node[lab,above]{write order snapshots, history, and retry receipt}(12.8,5.7);
+\draw[flow](6.4,5)--node[lab,above]{commit the complete transaction}(12.8,5);
+\draw[ret](12.8,4.3)--node[lab,above]{committed order}(6.4,4.3);
+\draw[ret](6.4,3.6)--node[lab,above]{accepted order}(3.2,3.6);
+\draw[frame,dashed](2.55,3.1)--(13.95,3.1);
+\node[lab,anchor=north west]at(2.6,3.05){[validation or persistence failure]};
+\draw[flow](6.4,2.3)--node[lab,above]{rollback staged changes}(12.8,2.3);
+\draw[ret](6.4,1.6)--node[lab,above]{structured error}(3.2,1.6);
+\draw[ret](3.2,0)--node[lab,above]{order result or error}(0,0);
+\end{tikzpicture}
+\captionof{figure}{Checkout retry alternatives, atomic order creation, and failure rollback.}
+\end{center}
+A lost response retains the original retry key for reconciliation. A successful commit contains the order, price and delivery snapshots, holds, status history, and retry receipt. A failure rolls back the staged transaction.
+
+The customer confirms the purchase through checkout. The service evaluates current records when processing that confirmation.
+
+\page{UML State and Activity Models}
+\textbf{Order state model}
+\begin{center}
+\begin{tikzpicture}
+\node[state] (pending) at (0,4.4) {pending};
+\node[state] (confirmed) at (5.3,4.4) {confirmed};
+\node[state] (processing) at (10.6,4.4) {processing};
+\node[state] (cancelled) at (0,2.4) {cancelled};
+\node[state] (packed) at (10.6,.6) {packed};
+\node[state] (dispatched) at (5.3,.6) {out\_for\_delivery};
+\node[state] (delivered) at (0,.6) {delivered};
+\fill[diagramink](-2.8,4.4)circle(.09);
+\draw[flow](-2.7,4.4)--(pending.west);
+\draw[flow](pending)--node[lab,above=8mm,text width=29mm]{confirm\\consume FEFO holds}(confirmed);
+\draw[flow](confirmed)--node[lab,above]{prepare}(processing);
+\draw[flow](processing)--node[lab,right]{pack}(packed);
+\draw[flow](packed)--node[lab,above]{dispatch}(dispatched);
+\draw[flow](dispatched)--node[lab,below=8mm,text width=29mm]{[cash collected]\\record payment}(delivered);
+\draw[flow](pending)--node[lab,left,text width=23mm]{cancel or expire\\release holds}(cancelled);
+\node[circle,draw,minimum size=4mm,inner sep=0pt] (cancelend) at (-2.8,2.4) {};
+\fill[diagramink](cancelend.center)circle(.09);
+\draw[flow](cancelled.west)--(cancelend.east);
+\node[circle,draw,minimum size=4mm,inner sep=0pt] (end) at (0,-1) {};
+\fill[diagramink](end.center)circle(.09);
+\draw[flow](delivered.south)--(end.north);
+\end{tikzpicture}
+\captionof{figure}{Core COD states, inventory effects, and payment guard.}
+\end{center}
+
+\textbf{Agent activity model}
+\begin{center}
+\begin{tikzpicture}[state/.append style={minimum height=10mm,inner sep=2mm},decision/.append style={aspect=2.7,text width=25mm}]
+\fill[diagramink](5.3,10.9)circle(.09);
+\node[state] (receive) at (5.3,10) {Receive question};
+\node[decision] (identity) at (5.3,8.4) {Session and\\quota valid?};
+\node[state] (deny) at (11,8.4) {Return access\\or quota error};
+\node[state] (plan) at (5.3,6.8) {Select allowed tool\\or application route};
+\node[decision] (scope) at (5.3,5.2) {Arguments and\\scope valid?};
+\node[state] (reject) at (11,5.2) {Return validation\\or permission error};
+\node[state] (read) at (5.3,3.6) {Retrieve\\authorized facts};
+\node[decision] (completion) at (5.3,2) {Valid grounded\\completion?};
+\node[state] (fallback) at (0,2) {Build factual\\fallback};
+\node[diamond,draw,fill=white,minimum size=4mm,inner sep=0pt] (merge) at (5.3,.4) {};
+\node[state] (answer) at (5.3,-.6) {Return answer,\\sources, and links};
+\node[circle,draw,minimum size=4mm,inner sep=0pt] (finish) at (5.3,-1.7) {};
+\node[circle,draw,minimum size=4mm,inner sep=0pt] (denied) at (13.1,8.4) {};
+\node[circle,draw,minimum size=4mm,inner sep=0pt] (rejected) at (13.1,5.2) {};
+\fill[diagramink](finish.center)circle(.09);
+\fill[diagramink](denied.center)circle(.09);
+\fill[diagramink](rejected.center)circle(.09);
+\draw[flow](5.3,10.8)--(receive);
+\draw[flow](receive)--(identity);
+\draw[flow](identity)--node[lab,right]{yes}(plan);
+\draw[flow](identity)--node[lab,above]{no}(deny);
+\draw[flow](deny)--(denied);
+\draw[flow](plan)--(scope);
+\draw[flow](scope)--node[lab,right]{yes}(read);
+\draw[flow](scope)--node[lab,above]{no}(reject);
+\draw[flow](reject)--(rejected);
+\draw[flow](read)--(completion);
+\draw[flow](completion)--node[lab,right]{yes}(merge);
+\draw[flow](completion)--node[lab,above]{no}(fallback);
+\draw[flow](fallback.south)|-(merge.west);
+\draw[flow](merge)--(answer);
+\draw[flow](answer)--(finish);
+\end{tikzpicture}
+\captionof{figure}{Agent activity with error termination and an explicit merge before the response.}
+\end{center}
+
+\page{UML Component and Deployment Design}
+\begin{center}
+\begin{tikzpicture}
+\node[entity,text width=74mm,minimum height=17mm] (browser) at (5.3,17) {\guillemotleft{}device\guillemotright{}\\\textbf{Browser}\\Customer and manager interfaces};
+\node[entity,text width=74mm,minimum height=17mm,fill=diagramfill] (gateway) at (5.3,13.8) {\guillemotleft{}gateway\guillemotright{}\\\textbf{Nginx}\\Same-origin page, API, and media routing};
+\node[entity,text width=32mm,minimum height=21mm] (next) at (0,9.8) {\guillemotleft{}process\guillemotright{}\\\textbf{Next.js standalone}\\App Router and rendering};
+\node[entity,text width=32mm,minimum height=21mm] (api) at (5.3,9.8) {\guillemotleft{}process\guillemotright{}\\\textbf{FastAPI}\\Permissions and transactions};
+\node[entity,text width=27mm,minimum height=21mm] (workers) at (10.6,9.8) {\guillemotleft{}process\guillemotright{}\\\textbf{Worker CLIs}\\Email, expiry,\\media};
+\draw[diagramline,rounded corners=2mm] (-2.15,7.9) rectangle (12.5,11.9);
+\node[paneltitle] at (7.9,11.55) {Application processes};
+\node[entity,text width=32mm,minimum height=20mm] (db) at (0,4.2) {\guillemotleft{}database\guillemotright{}\\\textbf{PostgreSQL}\\Records and email outbox};
+\node[entity,text width=32mm,minimum height=20mm] (media) at (5.3,4.2) {\guillemotleft{}storage\guillemotright{}\\\textbf{Private media}\\Validated\\product images};
+\draw[diagramline,rounded corners=2mm] (-2.15,2.7) rectangle (7.45,6);
+\node[paneltitle,font=\LabelFont\bfseries] at (2.65,5.65) {Persistent volumes};
+\node[lab]at(0,2.95){pgdata};
+\node[lab]at(5.3,2.95){media};
+\node[entity,text width=27mm,minimum height=14mm] (ai) at (10.6,4.2) {\guillemotleft{}external service\guillemotright{}\\\textbf{AI provider}};
+\node[entity,text width=27mm,minimum height=14mm] (smtp) at (10.6,1.5) {\guillemotleft{}external service\guillemotright{}\\\textbf{SMTP service}};
+\draw[flow](browser)--node[lab,right,text width=38mm]{HTTPS through public ingress\\HTTP on local loopback}(gateway);
+\draw[flow](gateway.south west)--node[lab,above,sloped]{page requests}(next.north);
+\draw[flow](gateway.south)--node[lab,right]{/api/ and /media/}(api.north);
+\draw[flow](next.east)--node[lab,above]{server reads}(api.west);
+\draw[flow](api.south west)--node[lab,above,sloped,pos=.75]{SQL queries}(db.north east);
+\draw[flow](api.south)--node[lab,right,pos=.8,text width=24mm]{image storage}(media.north);
+\draw[flow](api.south east)--node[lab,above,sloped,text width=27mm]{bounded tool planning\\and generation}(ai.north west);
+\draw[flow,preaction={draw=white,line width=3pt}](workers.south)--(10.6,7)--(0,7)--(db.north);
+\node[lab,text width=22mm]at(1,7.35){outbox / expiry};
+\draw[flow](workers.east)--(13,9.8)--node[lab,right,pos=.6]{SMTP}(13,1.5)--(smtp.east);
+\end{tikzpicture}
+\captionof{figure}{Application processes, persistent volumes, and external service connections.}
+\end{center}
+FastAPI owns session checks, business rules, provider credentials, and database transactions. Next.js handles rendering and interaction. The email worker reads the durable outbox and submits messages to SMTP. Expiry and media maintenance use separate operator-invoked CLIs.
+
+Docker Compose defines the database, API, frontend, and gateway services. Public HTTPS requires a configured TLS ingress. Database and media volumes persist across application restarts and frontend rollback.
+
+\page{Acceptance, Delivery, and References}
+\begin{tabularx}{\linewidth}{@{}p{31mm}p{32mm}Y@{}}\toprule
+Requirement group & Verification & Required outcome\\\midrule
+FR-01--FR-02 & API and browser tests & Session expiry, token reuse, recovery, and role isolation pass.\\
+FR-03--FR-10 & Contract, service, database, and browser tests & Catalog, cart, quotes, COD replay, ownership, and cancellation pass.\\
+FR-14--FR-19 & Service and database tests & Inventory totals, retries, transitions, fees, and cash collection remain consistent.\\
+FR-11--FR-13, FR-20--FR-32 & Agent and support tests & Tool permissions, source grounding, transcript ownership, internal-note privacy, and provider fallback pass.\\
+NFR-01--NFR-12 & Security, load, accessibility, and recovery checks & Measured results meet the stated criteria in the configured environment.\\\bottomrule
+\end{tabularx}
+
+\textbf{Delivery sequence.} Compile this specification first. Resolve application dependencies and the existing non-database failures. Add bounded agent tool selection, management assistance, and support entry points. Verify typed contracts, application tests, the production build, and local HTTP behavior. Database-backed acceptance follows when PostgreSQL is available.
+
+\textbf{Evaluation boundary.} Test doubles establish service behavior and failure handling. Live integration establishes database locking, persistence, and concurrent transaction behavior. External AI and email checks require configured provider credentials. A source implementation is release accepted after the relevant deployment checks pass.
+
+\textbf{Design assumptions.} Management assistance returns read-only operational evidence and links to existing write forms. Customer support uses the existing support tables. The initial implementation reuses the current data model and cash-on-delivery workflow. Performance and recovery thresholds are project targets.
+
+\vspace{2mm}
+\textbf{References}
+\begin{enumerate}[label={[\arabic*]},leftmargin=8mm,itemsep=3pt]
+\item SmartStock project. Application routes, service modules, ORM mappings, and requirements. Local source tree, revision supplied on 6 December 2026.
+\item Vercel. \textit{Next.js App Router documentation}. \url{https://nextjs.org/docs/app}. Accessed 6 December 2026.
+\item FastAPI. \textit{FastAPI documentation}. \url{https://fastapi.tiangolo.com/}. Accessed 6 December 2026.
+\item OpenAI. \textit{Function calling}. \href{https://developers.openai.com/api/docs/guides/function-calling}{OpenAI API documentation}. Accessed 6 December 2026.
+\item OWASP Foundation. \textit{Top 10 for Large Language Model Applications}. \url{https://owasp.org/projects/top-10-for-large-language-model-applications}. Accessed 6 December 2026.
+\end{enumerate}
+\end{document}
