@@ -33,7 +33,7 @@ Vercel supports FastAPI Functions, but moving the API there would also require a
 
 Use a stable staging alias when authenticated preview testing begins. Allow only approved origins. Do not allow every `*.vercel.app` deployment to access the API. Test accounts, email destinations, AI usage, and storage must stay separate from production.
 
-Without PostgreSQL, we can verify builds, static assets, responsive layouts, error states, routing, configuration guards, and browser interactions with isolated API fixtures. Persistent login, catalog, stock, orders, support, and conversation workflows remain unverified. An explicit backend-free protected Preview returns HTTP 503 without contacting a backend and is prohibited in Production. Connected deployments require a real backend HTTPS origin. Do not invent an API hostname or return fake successful business responses.
+Without PostgreSQL, we can verify builds, static assets, responsive layouts, error states, routing, configuration guards, and browser interactions with isolated API fixtures. Persistent login, catalog, stock, orders, support, and conversation workflows remain unverified. Backend-free Preview and explicitly requested frontend-only Production deployments return HTTP 503 without contacting a backend. The preview-only flag remains prohibited in Production; production publication uses its separate explicit frontend-only setting. Connected deployments require a real backend HTTPS origin. Do not invent an API hostname or return fake successful business responses.
 
 ## 3. Repository preparation
 

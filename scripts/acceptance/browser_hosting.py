@@ -27,6 +27,7 @@ def main():
     parser.add_argument("--base-url", default="http://127.0.0.1:3000")
     parser.add_argument("--start-server", action="store_true")
     parser.add_argument("--preview-only", action="store_true")
+    parser.add_argument("--frontend-only", action="store_true")
     parser.add_argument("--protected", action="store_true", help="Use VERCEL_OIDC_TOKEN from vercel env run")
     args = parser.parse_args()
     base = args.base_url
@@ -57,8 +58,9 @@ def main():
             page = context.new_page()
             page.on("pageerror", lambda error: errors.append(type(error).__name__))
             page.goto(base + "/login")
-            if args.preview_only:
-                expect(page.get_by_role("status").filter(has_text="SmartStock preview")).to_be_visible()
+            if args.preview_only or args.frontend_only:
+                notice = "SmartStock preview" if args.preview_only else "SmartStock service setup"
+                expect(page.get_by_role("status").filter(has_text=notice)).to_be_visible()
                 # Use the browser's real same-origin transport; no API interception.
                 result = page.evaluate("""async () => {
                   const r = await fetch('/api/v1/health/ready');
@@ -66,7 +68,7 @@ def main():
                 }""")
                 assert result["status"] == 503 and result["body"]["error"]["code"] == "SERVICE_UNAVAILABLE"
                 assert "no-store" in result["cache"]
-                completed.append("preview banner and real unavailable API response")
+                completed.append("service notice and real unavailable API response")
             for old, new in [
                 ("/index.html#/products?q=rice", "/products?q=rice"),
                 ("/index.html#//outside.example.com", "/"),
@@ -85,7 +87,7 @@ def main():
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             completed.append("email token scrubbing and mobile layout")
             browser.close()
-        if args.preview_only and not args.protected:
+        if (args.preview_only or args.frontend_only) and not args.protected:
             results = check(base, get, backend_unavailable=True)
             assert all(row["pass"] for row in results), [row for row in results if not row["pass"]]
             completed.append(f"{len(results)} native HTTP asset, privacy and unavailability checks")

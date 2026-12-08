@@ -77,13 +77,17 @@ jobs:
           name: n15-backend-evidence
           path: n15-backend-evidence.json
           if-no-files-found: ignore
-  vercel-preview-build:
+  vercel-frontend-build:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      matrix:
+        environment: [preview, production]
     env:
       VERCEL: '1'
-      VERCEL_ENV: preview
-      SMARTSTOCK_PREVIEW_ONLY: '1'
+      VERCEL_ENV: ${{ matrix.environment }}
+      SMARTSTOCK_PREVIEW_ONLY: ${{ matrix.environment == 'preview' && '1' || '' }}
+      SMARTSTOCK_FRONTEND_ONLY: ${{ matrix.environment == 'production' && '1' || '' }}
       NEXT_TELEMETRY_DISABLED: '1'
     steps:
       - uses: actions/checkout@v4
@@ -98,7 +102,7 @@ jobs:
       - name: Install locked frontend dependencies
         working-directory: web
         run: npm ci
-      - name: Compile explicit unavailable-backend Preview
+      - name: Compile explicit unavailable-backend frontend
         working-directory: web
         run: npm run build
       - name: Install hosting browser dependencies
@@ -106,4 +110,4 @@ jobs:
           python -m pip install -r scripts/acceptance/browser-requirements.txt
           python -m playwright install --with-deps chromium
       - name: Verify native hosting, real 503 responses, and bookmark compatibility
-        run: python scripts/acceptance/browser_hosting.py --start-server --preview-only
+        run: python scripts/acceptance/browser_hosting.py --start-server ${{ matrix.environment == 'preview' && '--preview-only' || '--frontend-only' }}

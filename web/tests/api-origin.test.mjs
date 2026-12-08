@@ -69,3 +69,15 @@ test('backend-free preview is explicit and prohibited in production and local mo
     assert.throws(()=>resolveApiOrigin({...env,SMARTSTOCK_PREVIEW_ONLY:'1'}),/SMARTSTOCK_PREVIEW_ONLY/);
   }
 });
+
+test('explicit frontend-only publication supports production without inventing an API origin',()=>{
+  for(const VERCEL_ENV of ['preview','production']) {
+    assert.equal(resolveApiOrigin({VERCEL:'1',VERCEL_ENV,SMARTSTOCK_FRONTEND_ONLY:'1'}),null);
+  }
+  for(const env of [{},{VERCEL:'1',VERCEL_ENV:'development'},
+    {VERCEL:'1',VERCEL_ENV:'production',API_INTERNAL_ORIGIN:'https://api.example.com'},
+    {VERCEL:'1',VERCEL_ENV:'preview',SMARTSTOCK_PREVIEW_ONLY:'1'}]) {
+    assert.throws(()=>resolveApiOrigin({...env,SMARTSTOCK_FRONTEND_ONLY:'1'}),/SMARTSTOCK_FRONTEND_ONLY/);
+  }
+  assert.throws(()=>resolveApiOrigin({VERCEL:'1',VERCEL_ENV:'production'}),/API_INTERNAL_ORIGIN/);
+});

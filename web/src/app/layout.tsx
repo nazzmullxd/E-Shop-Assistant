@@ -17,8 +17,9 @@ export default function RootLayout({children}:Readonly<{children:ReactNode}>) {
   return <html lang="en"><head>
     <link rel="stylesheet" href="/vendor/bootstrap-5.3.3.min.css" />
   </head><body className="shop-page smartstock-home">
-    {process.env.SMARTSTOCK_PREVIEW_ONLY==='1' && <aside role="status" style={{padding:'0.75rem 1rem',background:'#fff3cd',color:'#594500',textAlign:'center'}}>
-      SmartStock preview. Shopping, accounts and AI support are unavailable until the service is connected.
+    {(process.env.SMARTSTOCK_PREVIEW_ONLY==='1' || process.env.SMARTSTOCK_FRONTEND_ONLY==='1') && <aside role="status" style={{padding:'0.75rem 1rem',background:'#fff3cd',color:'#594500',textAlign:'center'}}>
+      {process.env.SMARTSTOCK_PREVIEW_ONLY==='1' ? 'SmartStock preview. ' : 'SmartStock service setup. '}
+      Shopping, accounts and AI support are unavailable until the service is connected.
     </aside>}
     <a className="skip-navigation" href="#main-content">Skip to main content</a>{children}
   </body></html>;

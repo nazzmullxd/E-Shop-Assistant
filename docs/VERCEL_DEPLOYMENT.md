@@ -14,7 +14,7 @@ host. The PostgreSQL schema and migration chain are preserved; provisioning is d
 | Node | 22.x, at least 22.13 |
 | Install/build | `npm ci` / `npm run build` |
 | Output Directory | Next.js default |
-| Initial target | Protected Preview |
+| Targets | Protected Preview and explicit frontend-only Production |
 
 `web/vercel.json` defines native framework commands. Git deployments stay disabled
 until complete staging acceptance passes. A push must not publish an unfinished
@@ -34,9 +34,21 @@ non-cacheable error responses. No synthetic catalog, login or order success is r
 This requires `VERCEL=1` and `VERCEL_ENV=preview`. Production and local builds reject
 the mode. Never copy this flag to Production to bypass release prerequisites.
 
+For an explicitly requested **frontend-only Production publication**, set
+`SMARTSTOCK_FRONTEND_ONLY=1` in Production and leave both `SMARTSTOCK_PREVIEW_ONLY`
+and `API_INTERNAL_ORIGIN` unset. The actual interface is published with a service-setup
+notice. All API/media requests still return HTTP 503; accounts, commerce and AI
+services remain unavailable. This publishes the frontend, not a ready business system.
+Both unavailable-backend modes are tested in CI and remain excluded from search indexing.
+
+A new project's first deployment may be assigned to Production by the CLI. A staged
+maintenance-only Build Output deployment can initialize the project with `--skip-domain`
+before creating Preview deployments. The SmartStock frontend is then built and tested
+separately. The maintenance artifact has no accounts, commerce or provider access.
+
 ## Connect a real backend
 
-1. Remove `SMARTSTOCK_PREVIEW_ONLY` from the intended environment.
+1. Remove `SMARTSTOCK_PREVIEW_ONLY` and `SMARTSTOCK_FRONTEND_ONLY` from the intended environment.
 2. Set server-only `API_INTERNAL_ORIGIN` to the actual HTTPS backend origin without
    a trailing slash, credentials, query or `/api/v1` suffix. Hosted builds reject
    missing origins, IP literals, private hostnames, HTTP and known frontend self-targets.
@@ -108,7 +120,7 @@ project's short-lived development OIDC token into
 --preview-only --protected`. The script sends that token only to the exact deployment
 origin. Do not disable protection or publish authentication state.
 
-## Production and rollback
+## Full-service production and rollback
 
 Complete real backend hosting, database migrations/integration tests, volume backup
 and restore, SMTP delivery, AI budgets, image-upload transport tests, stock/order

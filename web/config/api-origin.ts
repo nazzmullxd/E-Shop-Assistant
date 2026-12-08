@@ -5,6 +5,13 @@ const DEFAULT_API_ORIGIN = 'http://127.0.0.1:8000';
 
 export function resolveApiOrigin(env: NodeJS.ProcessEnv = process.env): string | null {
   const supplied = env.API_INTERNAL_ORIGIN?.trim();
+  if (env.SMARTSTOCK_FRONTEND_ONLY === '1') {
+    if (env.VERCEL !== '1' || !['preview', 'production'].includes(env.VERCEL_ENV || '') ||
+        supplied || env.SMARTSTOCK_PREVIEW_ONLY === '1') {
+      throw new Error('SMARTSTOCK_FRONTEND_ONLY requires Vercel Preview or Production, no API_INTERNAL_ORIGIN, and no preview-only flag.');
+    }
+    return null;
+  }
   if (env.SMARTSTOCK_PREVIEW_ONLY === '1') {
     if (env.VERCEL !== '1' || env.VERCEL_ENV !== 'preview' || supplied) {
       throw new Error('SMARTSTOCK_PREVIEW_ONLY requires a Vercel Preview with no API_INTERNAL_ORIGIN.');
