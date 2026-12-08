@@ -1,5 +1,7 @@
 # No private settings, source history, or generated dependencies in build contexts.
 .git
+.vercel
+**/.vercel
 **/.git
 **/node_modules
 **/.next

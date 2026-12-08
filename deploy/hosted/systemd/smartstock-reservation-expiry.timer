@@ -1,0 +1,10 @@
+[Unit]
+Description=Check due SmartStock COD reservations every minute
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=1min
+Unit=smartstock-reservation-expiry.service
+
+[Install]
+WantedBy=timers.target

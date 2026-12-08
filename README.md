@@ -48,6 +48,7 @@ Access depends on the authenticated account and the permissions returned by Fast
 | [Design system](docs/DESIGN_SYSTEM.md) | Interface standards |
 | [Testing](docs/TESTING.md) | Automated checks and live acceptance |
 | [Deployment](docs/DEPLOYMENT.md) | Configuration and release requirements |
+| [Vercel hosting](docs/VERCEL_DEPLOYMENT.md) | Protected Preview, backend connection, checks and promotion |
 | [Remaining work](docs/ROADMAP.md) | Open release gates |
 
 Historical source bundles, milestone reports, and retired rollback tooling are stored in a separate local ZIP. They are excluded from this repository and are not required to install, build, test, or run the active application. Runtime compatibility for existing storefront bookmarks remains supported.

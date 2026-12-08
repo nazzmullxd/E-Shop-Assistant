@@ -12,7 +12,8 @@ class PublicationTests(unittest.TestCase):
         files = ['history.zip', 'backups/old.tar.gz', 'legacy/source.sha256',
                  'docs/history/report.json', 'backend/.env', 'web/.env.local',
                  'web/.next/server/page.js', 'web/node_modules/pkg/index.js',
-                 'backend/media-store/private.png', 'tls/private.key']
+                 'backend/media-store/private.png', 'tls/private.key', '.vercel/project.json',
+                 'web/.vercel/.env.preview.local']
         self.assertEqual(publication_violations(files), sorted(files))
 
     def test_current_assets_templates_migrations_and_report_are_allowed(self):

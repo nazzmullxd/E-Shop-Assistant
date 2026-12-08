@@ -1,6 +1,6 @@
 # Remaining release work
 
-The existing MVP includes shopping, COD checkout, stock management, fulfilment, delivery, customer and staff accounts, customer support, published help, and authorized AI assistance. The remaining work is deployment acceptance.
+The existing MVP includes shopping, COD checkout, stock management, fulfilment, delivery, customer and staff accounts, customer support, published help, and authorized AI assistance. Vercel frontend configuration, an explicit backend-free Preview mode, hosted API startup, and worker definitions are implemented. The remaining work is deployment acceptance against real services.
 
 | Priority | Work | Completion evidence |
 |---|---|---|

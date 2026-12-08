@@ -25,7 +25,7 @@ NO_REDIRECT_OPENER = build_opener(BlockRedirects())
 
 def verification_redirect_ok(status: int, headers: dict[str, str], base: str) -> bool:
     """Allow relative or absolute redirect only when its origin and target match exactly."""
-    location = headers.get('Location', '')
+    location = next((value for key, value in headers.items() if key.lower() == 'location'), '')
     if status != 302 or not location or location.startswith('//'):
         return False
     origin = urlsplit(base)

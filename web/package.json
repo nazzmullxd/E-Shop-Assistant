@@ -3,9 +3,11 @@
   "version": "0.1.0",
   "private": true,
   "engines": {
-    "node": ">=22.13.0"
+    "node": ">=22.13.0 <23"
   },
   "scripts": {
+    "predev": "node scripts/prepare-public.mjs",
+    "prebuild": "node scripts/prepare-public.mjs",
     "dev": "next dev -H localhost -p 3000",
     "build": "next build",
     "start": "next start -H 0.0.0.0 -p 3000",

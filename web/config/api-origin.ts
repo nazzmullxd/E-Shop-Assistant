@@ -1,8 +1,19 @@
 /** Server-only, side-effect-free FastAPI rewrite configuration. */
+import { isIP } from 'node:net';
+
 const DEFAULT_API_ORIGIN = 'http://127.0.0.1:8000';
 
-export function resolveApiOrigin(env: NodeJS.ProcessEnv = process.env): string {
+export function resolveApiOrigin(env: NodeJS.ProcessEnv = process.env): string | null {
   const supplied = env.API_INTERNAL_ORIGIN?.trim();
+  if (env.SMARTSTOCK_PREVIEW_ONLY === '1') {
+    if (env.VERCEL !== '1' || env.VERCEL_ENV !== 'preview' || supplied) {
+      throw new Error('SMARTSTOCK_PREVIEW_ONLY requires a Vercel Preview with no API_INTERNAL_ORIGIN.');
+    }
+    return null;
+  }
+  if (env.VERCEL === '1' && !supplied) {
+    throw new Error('API_INTERNAL_ORIGIN is required on Vercel. Set the HTTPS backend origin before building.');
+  }
   const input = supplied || DEFAULT_API_ORIGIN;
   let url;
   try {
@@ -14,6 +25,27 @@ export function resolveApiOrigin(env: NodeJS.ProcessEnv = process.env): string {
       url.username || url.password || url.pathname !== '/' ||
       url.search || url.hash || !url.hostname || input !== url.origin) {
     throw new Error('API_INTERNAL_ORIGIN must contain only an HTTP(S) scheme, host, and optional port.');
+  }
+  if (env.VERCEL === '1') {
+    const hostname = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    if (url.protocol !== 'https:' || isIP(hostname) || !hostname.includes('.') ||
+        !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(hostname) ||
+        /(?:^|\.)(?:localhost|local|internal|lan|home|localdomain|invalid|test|example)$/.test(hostname)) {
+      throw new Error('API_INTERNAL_ORIGIN on Vercel must use HTTPS and a public DNS hostname.');
+    }
+    for (const key of ['VERCEL_URL', 'VERCEL_BRANCH_URL', 'VERCEL_PROJECT_PRODUCTION_URL', 'APP_PUBLIC_ORIGIN']) {
+      const frontend = env[key]?.trim();
+      if (!frontend) continue;
+      let frontendHost;
+      try {
+        frontendHost = new URL(frontend.includes('://') ? frontend : `https://${frontend}`).hostname;
+      } catch {
+        throw new Error(`${key} must identify a valid frontend origin.`);
+      }
+      if (frontendHost.toLowerCase() === url.hostname.toLowerCase()) {
+        throw new Error('API_INTERNAL_ORIGIN must point to the backend, not the frontend hostname.');
+      }
+    }
   }
   return url.origin;
 }

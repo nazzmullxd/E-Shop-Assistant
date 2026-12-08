@@ -25,6 +25,9 @@ __pycache__/
 htmlcov/
 *.py[cod]
 *.tsbuildinfo
+.vercel/
+web/public/_compat/
+web/public/legacy-route-bridge.mjs
 *.log
 .vscode/
 .idea/

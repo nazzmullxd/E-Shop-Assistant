@@ -1,0 +1,47 @@
+# Backend host only. PostgreSQL is deliberately neither created nor migrated here.
+name: smartstock-hosted
+x-backend: &backend
+  image: ${SMARTSTOCK_API_IMAGE:?Set an immutable, reviewed backend image tag or digest}
+  env_file: .env
+  init: true
+  user: "10001:10001"
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: ["ALL"]
+  volumes: ["media:/data/media"]
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "3"}
+
+services:
+  api:
+    <<: *backend
+    command: ["python", "-m", "app.runtime"]
+    environment:
+      PORT: "8000"
+      MEDIA_STORAGE_ROOT: /data/media
+    ports: ["127.0.0.1:${BACKEND_PORT:-8000}:8000"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/live', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+  email-outbox:
+    <<: *backend
+    command: ["python", "-m", "app.workers.email_outbox_cli"]
+    restart: unless-stopped
+    stop_grace_period: 45s
+  reservation-expiry:
+    <<: *backend
+    command: ["python", "-m", "app.workers.inventory_reservation_expiry_cli", "--limit", "100"]
+    profiles: ["maintenance"]
+    restart: "no"
+  media-audit:
+    <<: *backend
+    command: ["python", "-m", "app.workers.media_cleanup", "--grace-hours", "24"]
+    profiles: ["maintenance"]
+    restart: "no"
+
+volumes:
+  media:

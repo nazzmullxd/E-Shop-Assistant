@@ -1,0 +1,12 @@
+[Unit]
+Description=Read-only SmartStock orphan-media audit
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/smartstock/deploy/hosted
+ExecStart=/usr/bin/docker compose --profile maintenance run --rm --no-deps --name smartstock-media-audit-job media-audit
+TimeoutStartSec=10min
+ExecStopPost=-/usr/bin/docker rm -f smartstock-media-audit-job
+NoNewPrivileges=true

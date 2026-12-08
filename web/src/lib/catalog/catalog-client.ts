@@ -132,8 +132,12 @@ function checkedProduct(x:unknown):CatalogProduct {
 }
 
 /** Injectable transport makes real backend response formats testable without sample records. */
-export function createCatalogClient(fetchImpl:typeof fetch, origin:string) :CatalogClientContract {
+export function createCatalogClient(fetchImpl:typeof fetch, origin:string|null) :CatalogClientContract {
   if(typeof fetchImpl!=='function')throw new TypeError('A fetch function is required.');
+  if(origin===null) {
+    const unavailable=async():Promise<never>=>{throw new CatalogError('The catalog service is unavailable. Please try again.',503);};
+    return {categories:unavailable,products:unavailable,product:unavailable};
+  }
   const url=new URL(origin);
   if(!['http:','https:'].includes(url.protocol) || url.username || url.password || url.pathname!=='/' || url.search || url.hash) {
     throw new TypeError('Expected a validated FastAPI HTTP(S) origin.');

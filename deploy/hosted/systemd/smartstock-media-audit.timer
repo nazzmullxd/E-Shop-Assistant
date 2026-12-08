@@ -1,0 +1,11 @@
+[Unit]
+Description=Audit SmartStock media daily without deleting files
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=15min
+Unit=smartstock-media-audit.service
+
+[Install]
+WantedBy=timers.target

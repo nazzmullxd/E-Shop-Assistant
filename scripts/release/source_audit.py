@@ -9,7 +9,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
 ROUTES = ROOT / 'web/tests/fixtures/routes.json'
-GENERATED = {'.git', 'node_modules', '.next', '__pycache__', '.pytest_cache', '.ruff_cache', '.mypy_cache', '.venv'}
+GENERATED = {'.git', '.vercel', 'node_modules', '.next', '__pycache__', '.pytest_cache', '.ruff_cache', '.mypy_cache', '.venv'}
 ARCHIVES = ('.zip', '.7z', '.tar', '.tar.gz', '.tgz', '.rar')
 
 

@@ -1,0 +1,13 @@
+[Unit]
+Description=Expire due SmartStock COD reservations (one bounded batch)
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/smartstock/deploy/hosted
+ExecStart=/usr/bin/docker compose --profile maintenance run --rm --no-deps --name smartstock-reservation-expiry-job reservation-expiry
+TimeoutStartSec=50
+# Stop the one-off container too if the CLI is killed by the timeout.
+ExecStopPost=-/usr/bin/docker rm -f smartstock-reservation-expiry-job
+NoNewPrivileges=true
