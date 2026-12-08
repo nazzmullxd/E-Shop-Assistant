@@ -111,3 +111,5 @@ jobs:
           python -m playwright install --with-deps chromium
       - name: Verify native hosting, real 503 responses, and bookmark compatibility
         run: python scripts/acceptance/browser_hosting.py --start-server ${{ matrix.environment == 'preview' && '--preview-only' || '--frontend-only' }}
+      - name: Verify isolated demo shopping, staff, delivery, support and assistant journeys
+        run: python scripts/acceptance/browser_demo.py --start-server

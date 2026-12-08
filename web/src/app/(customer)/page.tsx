@@ -8,6 +8,7 @@ import {StorefrontIcon} from '@/components/customer/storefront-icons';
 export const dynamic='force-dynamic';
 
 export default async function Home(){
+  const demoHosted=process.env.SMARTSTOCK_FRONTEND_ONLY==='1'||process.env.SMARTSTOCK_PREVIEW_ONLY==='1';
   // Sections fail independently; a catalog outage must not replace the whole homepage.
   const [categoriesResult,productsResult]=await Promise.allSettled([
     catalog.categories(),catalog.products({page:1,pageSize:8,sortBy:'featured'}),
@@ -21,7 +22,7 @@ export default async function Home(){
           <span className="ss-home-eyebrow"><span aria-hidden="true" className="ss-home-eyebrow-dot"/> SMARTSTOCK CUSTOMER PORTAL</span>
           <h1 id="ss-home-title">Product ordering, <span>made simpler.</span></h1>
           <p>Discover available products, compare variants, and place your next business order in one straightforward workspace.</p>
-          <div className="ss-home-hero-actions"><Link href="/products" className="ss-home-primary-action">Browse products <StorefrontIcon name="arrow" size={19}/></Link><a href="#ss-home-categories" className="ss-home-secondary-action">Explore categories <StorefrontIcon name="chevron" size={17}/></a></div>
+          <div className="ss-home-hero-actions"><Link href={demoHosted?'/demo':'/products'} className="ss-home-primary-action">{demoHosted?'Try interactive demo':'Browse products'} <StorefrontIcon name="arrow" size={19}/></Link><a href="#ss-home-categories" className="ss-home-secondary-action">Explore categories <StorefrontIcon name="chevron" size={17}/></a></div>
           <div className="ss-home-hero-footnote"><StorefrontIcon name="shield" size={17}/><span>Prices, quantities and order status are provided by SmartStock.</span></div>
         </div>
         <div className="ss-home-journey" aria-label="How SmartStock ordering works">

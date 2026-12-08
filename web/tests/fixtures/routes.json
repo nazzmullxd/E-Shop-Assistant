@@ -173,5 +173,10 @@
     "next": "/manager/login",
     "domain": "manager",
     "source": "src/app/manager/login/page.tsx"
+  },
+  {
+    "next": "/demo",
+    "domain": "demo",
+    "source": "src/app/demo/page.tsx"
   }
 ]

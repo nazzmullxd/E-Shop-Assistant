@@ -9,11 +9,11 @@ const next=resolve(here,'..');
 const read=async path=>readFile(join(next,path),'utf8');
 const routes=JSON.parse(await read('tests/fixtures/routes.json'));
 test('every current customer and staff route has its documented page entry',async()=>{
-  assert.equal(routes.length,35);
+  assert.equal(routes.length,36);
   assert.equal(new Set(routes.map(row=>row.next)).size,routes.length);
   for(const row of routes){
     assert.equal((await stat(join(next,row.source))).isFile(),true,row.source);
-    assert.equal(row.domain,row.next.startsWith('/manager')?'manager':'customer');
+    assert.equal(row.domain,row.next==='/demo'?'demo':row.next.startsWith('/manager')?'manager':'customer');
   }
 });
 

@@ -4,6 +4,8 @@
 
 SmartStock combines a Next.js storefront and staff workspace with a FastAPI backend, PostgreSQL, and Alembic. Customers browse products, manage a cart, place cash-on-delivery orders, track purchases, and ask an AI assistant for answers grounded in application records. Staff manage catalog, inventory, fulfilment, delivery, and customer support.
 
+Try the [interactive Vercel demo](https://smartstock-web-black.vercel.app/demo) for working sample shopping, staff, delivery, support and simulated-assistant journeys. See the [demo guide](docs/DEMO.md) for roles, isolation and limitations. Demo data stays in the browser tab and never changes production records.
+
 ## Features
 
 - Product categories, variants, images, stock availability, cart, and delivery quotes.

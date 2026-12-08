@@ -41,6 +41,11 @@ notice. All API/media requests still return HTTP 503; accounts, commerce and AI
 services remain unavailable. This publishes the frontend, not a ready business system.
 Both unavailable-backend modes are tested in CI and remain excluded from search indexing.
 
+The dedicated `/demo` route works in either profile without a backend. It uses
+isolated sample data, role-specific workspaces and clearly labeled simulated actions.
+See the [demo guide](DEMO.md). The live API namespace continues to return HTTP 503
+until an actual backend is connected.
+
 A new project's first deployment may be assigned to Production by the CLI. A staged
 maintenance-only Build Output deployment can initialize the project with `--skip-domain`
 before creating Preview deployments. The SmartStock frontend is then built and tested
