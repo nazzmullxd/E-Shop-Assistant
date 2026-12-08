@@ -38,7 +38,14 @@ def main() -> int:
             (prefix / 'logs').mkdir()
             (prefix / 'temp').mkdir()
             conf = prefix / 'nginx.conf'
-            conf.write_text('events {}\nhttp {\n' + source + '\n}\n', encoding='utf-8')
+            # Distribution defaults use privileged /run and /var/lib paths on Linux.
+            # A grammar check needs only this disposable, user-writable prefix.
+            conf.write_text(
+                'pid logs/nginx.pid;\nerror_log logs/error.log;\nevents {}\nhttp {\n'
+                'access_log off;\n'
+                'client_body_temp_path temp/client;\nproxy_temp_path temp/proxy;\n'
+                'fastcgi_temp_path temp/fastcgi;\nuwsgi_temp_path temp/uwsgi;\n'
+                'scgi_temp_path temp/scgi;\n' + source + '\n}\n', encoding='utf-8')
             try:
                 result = subprocess.run([nginx, '-t', '-c', conf.name, '-p', prefix.as_posix() + '/'],
                                         capture_output=True, text=True, timeout=15, check=False)
