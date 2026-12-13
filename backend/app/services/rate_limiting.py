@@ -5,8 +5,8 @@ from __future__ import annotations
 import hashlib
 import hmac
 import logging
-from dataclasses import dataclass
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import UTC, timedelta
 from math import ceil
 
@@ -14,9 +14,9 @@ from sqlalchemy import case, func
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
-from app.core.config import Settings
+from app.config import Settings
+from app.errors import RateLimitExceededError
 from app.models.identity import AuthRateLimitBucket
-from app.services.errors import RateLimitExceededError
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +67,7 @@ class RateLimitService:
 
     def digest_subject(self, *, scope: str, subject: str) -> str:
         secret = self.settings.rate_limit_hmac_secret.get_secret_value().encode("utf-8")
-        message = f"{scope}\0{subject}".encode("utf-8")
+        message = f"{scope}\0{subject}".encode()
         return hmac.new(secret, message, hashlib.sha256).hexdigest()
 
     def enforce(
@@ -134,9 +134,7 @@ class RateLimitService:
                 index_elements=[table.c.key_digest],
                 set_={
                     "scope": rule.scope,
-                    "hit_count": case(
-                        (expired, 1), else_=table.c.hit_count + 1
-                    ),
+                    "hit_count": case((expired, 1), else_=table.c.hit_count + 1),
                     "window_started_at": case(
                         (expired, database_now), else_=table.c.window_started_at
                     ),

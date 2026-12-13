@@ -28,26 +28,36 @@ class CustomerAddressRepository(BaseRepository[CustomerAddress]):
         if is_default is not None:
             filters.append(CustomerAddress.is_default.is_(is_default))
 
-        return self._filtered_page(*filters, offset=offset, limit=limit, order_by=(
-            CustomerAddress.is_default.desc(), CustomerAddress.created_at.desc(), CustomerAddress.id.desc(),
-        ))
+        return self._filtered_page(
+            *filters,
+            offset=offset,
+            limit=limit,
+            order_by=(
+                CustomerAddress.is_default.desc(),
+                CustomerAddress.created_at.desc(),
+                CustomerAddress.id.desc(),
+            ),
+        )
 
-    def get_owned_by_id(
-        self, *, user_id: int, address_id: int
-    ) -> CustomerAddress | None:
+    def get_owned_by_id(self, *, user_id: int, address_id: int) -> CustomerAddress | None:
         """Fetch an address only when it belongs to the authenticated customer."""
         return self.session.scalar(self._owned_statement(user_id, address_id))
 
     @staticmethod
     def _owned_statement(user_id: int, address_id: int):
-        return select(CustomerAddress).where(CustomerAddress.id == address_id, CustomerAddress.user_id == user_id)
+        return select(CustomerAddress).where(
+            CustomerAddress.id == address_id, CustomerAddress.user_id == user_id
+        )
 
     def count_for_customer(self, *, user_id: int) -> int:
         """Count saved addresses while the owning user row is locked by the service."""
         return int(
             self.session.scalar(
-                select(func.count()).select_from(CustomerAddress).where(CustomerAddress.user_id == user_id)
-            ) or 0
+                select(func.count())
+                .select_from(CustomerAddress)
+                .where(CustomerAddress.user_id == user_id)
+            )
+            or 0
         )
 
     def get_owned_by_id_for_update(
@@ -96,7 +106,9 @@ class DeliveryZoneCoverageRepository(BaseRepository[DeliveryZoneCoverage]):
     def __init__(self, session: Session) -> None:
         super().__init__(session, DeliveryZoneCoverage)
 
-    def list_active_for_city(self, *, city_key: str) -> list[tuple[DeliveryZoneCoverage, DeliveryZone]]:
+    def list_active_for_city(
+        self, *, city_key: str
+    ) -> list[tuple[DeliveryZoneCoverage, DeliveryZone]]:
         statement = (
             select(DeliveryZoneCoverage, DeliveryZone)
             .join(DeliveryZone, DeliveryZone.id == DeliveryZoneCoverage.delivery_zone_id)
@@ -136,10 +148,9 @@ class DeliveryZoneRepository:
             .correlate(DeliveryZone)
             .scalar_subquery()
         )
-        statement = (
-            select(DeliveryZone, active_coverage_count.label("active_coverage_count"))
-            .order_by(DeliveryZone.name.asc(), DeliveryZone.id.asc())
-        )
+        statement = select(
+            DeliveryZone, active_coverage_count.label("active_coverage_count")
+        ).order_by(DeliveryZone.name.asc(), DeliveryZone.id.asc())
         return [(row[0], int(row[1] or 0)) for row in self.session.execute(statement).all()]
 
     def get_active_by_id(self, zone_id: int) -> DeliveryZone | None:
@@ -151,12 +162,15 @@ class DeliveryZoneRepository:
         )
 
     def active_coverage_count(self, zone_id: int) -> int:
-        return int(self.session.scalar(
-            select(func.count(DeliveryZoneCoverage.id)).where(
-                DeliveryZoneCoverage.delivery_zone_id == zone_id,
-                DeliveryZoneCoverage.is_active.is_(True),
+        return int(
+            self.session.scalar(
+                select(func.count(DeliveryZoneCoverage.id)).where(
+                    DeliveryZoneCoverage.delivery_zone_id == zone_id,
+                    DeliveryZoneCoverage.is_active.is_(True),
+                )
             )
-        ) or 0)
+            or 0
+        )
 
     def get_for_update(self, zone_id: int) -> DeliveryZone | None:
         return self.session.scalar(

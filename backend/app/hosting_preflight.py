@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from pydantic import ValidationError
 
-from app.core.config import Settings
+from app.config import Settings
 
 LINKS = {
     "email_verification_url": "/verify-email",

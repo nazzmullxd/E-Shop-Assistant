@@ -5,13 +5,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from app.models.catalog import Category, Product
-from app.repositories.catalog import CatalogSort, CategoryRepository, ProductRepository
-from app.services.errors import (
+from app.errors import (
     InvalidCatalogFilterError,
     InvalidPaginationError,
     ResourceNotFoundError,
 )
+from app.models.catalog import Category, Product
+from app.repositories.catalog import CatalogSort, CategoryRepository, ProductRepository
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,8 +102,14 @@ class CatalogService:
         if category_slug and self.categories.get_active_by_slug(category_slug) is None:
             raise ResourceNotFoundError("Category")
 
-        filters = dict(category_slug=category_slug, search=search, featured=featured,
-                       min_price=min_price, max_price=max_price, in_stock=in_stock)
+        filters = dict(
+            category_slug=category_slug,
+            search=search,
+            featured=featured,
+            min_price=min_price,
+            max_price=max_price,
+            in_stock=in_stock,
+        )
         items = self.products.list_active(**filters, sort_by=sort_by, limit=limit, offset=offset)
         total = self.products.count_active(**filters)
         variant_ids = [variant.id for product in items for variant in product.variants]

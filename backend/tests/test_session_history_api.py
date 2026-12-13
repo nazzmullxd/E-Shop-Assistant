@@ -6,8 +6,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from app.dependencies.authentication import get_current_principal
-from app.dependencies.services import get_session_service
+from app.dependencies import get_current_principal, get_session_service
 
 
 class FakeSessionHistoryService:
@@ -20,7 +19,9 @@ class FakeSessionHistoryService:
             last_used_at=now - timedelta(minutes=1),
             expires_at=now + timedelta(days=20),
             revoked_at=None,
-            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64) AppleWebKit Chrome/130.0 Safari/537.36",
+            user_agent=(
+                "Mozilla/5.0 (Windows NT 10.0; Win64) AppleWebKit Chrome/130.0 Safari/537.36"
+            ),
             ip_address="192.0.2.123",
         )
         self.list_calls = []
@@ -29,7 +30,9 @@ class FakeSessionHistoryService:
 
     def list_sessions(self, **kwargs):  # noqa: ANN003
         self.list_calls.append(kwargs)
-        return SimpleNamespace(items=[self.session], total=1, page=kwargs["page"], page_size=kwargs["page_size"])
+        return SimpleNamespace(
+            items=[self.session], total=1, page=kwargs["page"], page_size=kwargs["page_size"]
+        )
 
     def revoke_session(self, **kwargs):  # noqa: ANN003
         self.revoke_calls.append(kwargs)

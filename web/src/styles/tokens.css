@@ -1,4 +1,4 @@
-/* Shared palette. Values intentionally match S02; distinct role accents are preserved. */
+/* Shared palette. Distinct role accents are preserved. */
 :root {
   --ss-ds-surface: #ffffff;
   --ss-ds-text-muted: #475569;

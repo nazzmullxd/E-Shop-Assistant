@@ -6,9 +6,9 @@ from types import SimpleNamespace
 import pytest
 from pydantic import SecretStr
 
-from app.core.config import Settings
+from app.config import Settings
+from app.errors import AuthenticationRequiredError
 from app.security.tokens import TokenService, hash_refresh_token
-from app.services.errors import AuthenticationRequiredError
 from app.services.sessions import SessionService
 
 
@@ -23,7 +23,12 @@ class FakeUserSessionRepository:
 
     def get_access_context(self, *, user_id: int, session_id: int):
         self.lookup.append({"user_id": user_id, "session_id": session_id})
-        if self.session and self.user and self.session.id == session_id and self.session.user_id == user_id:
+        if (
+            self.session
+            and self.user
+            and self.session.id == session_id
+            and self.session.user_id == user_id
+        ):
             return self.session, self.user
         return None
 
@@ -223,7 +228,9 @@ def test_logout_does_not_revoke_session_from_expired_historical_token() -> None:
     digest = hash_refresh_token(raw)
     session = SimpleNamespace(id=81, user_id=12, revoked_at=None)
     history = SimpleNamespace(
-        session_id=81, token_hash=digest, consumed_at=now - timedelta(days=40),
+        session_id=81,
+        token_hash=digest,
+        consumed_at=now - timedelta(days=40),
         expires_at=now - timedelta(seconds=1),
     )
     uow = FakeUow()

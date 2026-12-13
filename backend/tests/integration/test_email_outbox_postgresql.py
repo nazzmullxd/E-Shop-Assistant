@@ -28,9 +28,12 @@ def test_email_outbox_schema_and_skip_locked_claim_are_postgresql_native():
                 pytest.fail("TEST_DATABASE_URL must use PostgreSQL.")
             inspector = inspect(connection)
             if not inspector.has_table("email_outbox_messages"):
-                pytest.fail("Apply Alembic revision 0007 before running the email-outbox integration test.")
+                pytest.fail(
+                    "Apply Alembic revision 0007 before running the email-outbox integration test."
+                )
             result = connection.execute(
-                EmailOutboxMessage.__table__.insert().values(
+                EmailOutboxMessage.__table__.insert()
+                .values(
                     message_id=message_id,
                     purpose="password_changed",
                     encrypted_payload=b"integration-ciphertext",
@@ -40,7 +43,8 @@ def test_email_outbox_schema_and_skip_locked_claim_are_postgresql_native():
                     attempt_count=0,
                     max_attempts=8,
                     available_at=datetime.now(UTC),
-                ).returning(EmailOutboxMessage.id)
+                )
+                .returning(EmailOutboxMessage.id)
             )
             inserted_id = result.scalar_one()
 

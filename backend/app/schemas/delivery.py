@@ -1,4 +1,5 @@
 """MVP 05 delivery pricing, tracking and manager operations contracts."""
+
 from __future__ import annotations
 
 import re
@@ -8,7 +9,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.schemas.cart_coupon_contracts import CartQuoteBlocker
+from app.schemas.cart import CartQuoteBlocker
 from app.schemas.catalog import PaginationMeta
 
 
@@ -31,8 +32,12 @@ class CustomerCartDeliveryQuoteRead(BaseModel):
     subtotal_amount: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
     delivery_fee: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
     total_amount: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
-    minimum_order_amount: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
-    free_delivery_threshold: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
+    minimum_order_amount: Decimal | None = Field(
+        default=None, ge=0, max_digits=12, decimal_places=2
+    )
+    free_delivery_threshold: Decimal | None = Field(
+        default=None, ge=0, max_digits=12, decimal_places=2
+    )
     free_delivery_applied: bool = False
     meets_minimum_order: bool = False
     can_checkout: bool = False
@@ -40,11 +45,15 @@ class CustomerCartDeliveryQuoteRead(BaseModel):
     priced_at: datetime
 
     @model_validator(mode="after")
-    def validate_quote(self) -> "CustomerCartDeliveryQuoteRead":
+    def validate_quote(self) -> CustomerCartDeliveryQuoteRead:
         if self.priced_at.tzinfo is None or self.priced_at.utcoffset() is None:
             raise ValueError("Quote timestamps must be timezone-aware.")
         if not self.serviceable:
-            if self.delivery_zone is not None or self.delivery_fee is not None or self.total_amount is not None:
+            if (
+                self.delivery_zone is not None
+                or self.delivery_fee is not None
+                or self.total_amount is not None
+            ):
                 raise ValueError("An unserviceable quote cannot include a delivery zone or price.")
             if self.can_checkout:
                 raise ValueError("An unserviceable address cannot be checkout eligible.")
@@ -82,11 +91,17 @@ class DeliveryZonePriceUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     delivery_fee: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
-    free_delivery_threshold: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
-    minimum_order_amount: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
+    free_delivery_threshold: Decimal | None = Field(
+        default=None, ge=0, max_digits=12, decimal_places=2
+    )
+    minimum_order_amount: Decimal | None = Field(
+        default=None, ge=0, max_digits=12, decimal_places=2
+    )
     is_active: bool | None = None
 
-    @field_validator("delivery_fee", "free_delivery_threshold", "minimum_order_amount", mode="before")
+    @field_validator(
+        "delivery_fee", "free_delivery_threshold", "minimum_order_amount", mode="before"
+    )
     @classmethod
     def exact_money_input(cls, value: object) -> object:
         if isinstance(value, (float, bool)):
@@ -103,7 +118,7 @@ class DeliveryZonePriceUpdateRequest(BaseModel):
         return value
 
     @model_validator(mode="after")
-    def require_changes(self) -> "DeliveryZonePriceUpdateRequest":
+    def require_changes(self) -> DeliveryZonePriceUpdateRequest:
         if not self.model_fields_set:
             raise ValueError("At least one delivery-zone field must be supplied.")
         return self
@@ -178,7 +193,7 @@ class ManagerDeliveryStatusUpdateRequest(BaseModel):
         return normalized or None
 
     @model_validator(mode="after")
-    def validate_cash_collection(self) -> "ManagerDeliveryStatusUpdateRequest":
+    def validate_cash_collection(self) -> ManagerDeliveryStatusUpdateRequest:
         if self.status == "delivered" and not self.cod_cash_collected:
             raise ValueError("Confirm COD cash collection before marking the order delivered.")
         if self.status == "out_for_delivery" and self.cod_cash_collected:
@@ -307,11 +322,23 @@ class CustomerAddressUpdateRequest(CustomerAddressCreateRequest):
     @classmethod
     def disallow_default_and_empty(cls, raw: object) -> object:
         if not isinstance(raw, dict) or not raw or "is_default" in raw:
-            raise ValueError("Supply editable address fields only; default selection uses a separate action.")
-        if not any(name in raw for name in (
-            "label", "recipient_name", "phone", "address_line1", "address_line2",
-            "area", "city", "postal_code", "delivery_instructions"
-        )):
+            raise ValueError(
+                "Supply editable address fields only; default selection uses a separate action."
+            )
+        if not any(
+            name in raw
+            for name in (
+                "label",
+                "recipient_name",
+                "phone",
+                "address_line1",
+                "address_line2",
+                "area",
+                "city",
+                "postal_code",
+                "delivery_instructions",
+            )
+        ):
             raise ValueError("At least one editable address field is required.")
         for required in ("recipient_name", "phone", "address_line1", "city"):
             if required in raw and raw[required] is None:

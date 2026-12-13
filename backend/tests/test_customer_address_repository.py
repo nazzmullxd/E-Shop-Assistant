@@ -20,9 +20,7 @@ def test_list_for_customer_scopes_count_and_rows_to_owner_and_orders_default_fir
     session.scalars.return_value.all.return_value = [address]
     repository = CustomerAddressRepository(session)
 
-    items, total = repository.list_for_customer(
-        user_id=17, offset=0, limit=20, is_default=None
-    )
+    items, total = repository.list_for_customer(user_id=17, offset=0, limit=20, is_default=None)
 
     assert items == [address]
     assert total == 1
@@ -41,9 +39,7 @@ def test_list_for_customer_can_filter_default_flag() -> None:
     session.scalars.return_value.all.return_value = []
     repository = CustomerAddressRepository(session)
 
-    items, total = repository.list_for_customer(
-        user_id=23, offset=20, limit=10, is_default=True
-    )
+    items, total = repository.list_for_customer(user_id=23, offset=20, limit=10, is_default=True)
 
     assert items == []
     assert total == 0

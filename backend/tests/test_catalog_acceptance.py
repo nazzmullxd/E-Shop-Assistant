@@ -5,11 +5,11 @@ real request/service/UOW boundaries and a private temporary image directory.
 SQLite replaces PostgreSQL's *advisory lock function* with a no-op only for this
 suite: it is NOT PostgreSQL locking, constraint, or migration acceptance.
 """
+
 from __future__ import annotations
 
 import io
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from app.db.unit_of_work import SqlAlchemyUnitOfWork
-from app.dependencies.services import get_unit_of_work
+from app.dependencies import get_unit_of_work
 from app.security.tokens import TokenService
 
 SCHEMA = """
@@ -64,8 +64,10 @@ CREATE TABLE product_variants (
  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-CREATE UNIQUE INDEX idx_test_variants_sku_lower ON product_variants(lower(trim(sku))) WHERE sku IS NOT NULL;
-CREATE UNIQUE INDEX idx_test_variants_one_default ON product_variants(product_id) WHERE is_default = 1;
+CREATE UNIQUE INDEX idx_test_variants_sku_lower ON product_variants(lower(trim(sku)))
+ WHERE sku IS NOT NULL;
+CREATE UNIQUE INDEX idx_test_variants_one_default ON product_variants(product_id)
+ WHERE is_default = 1;
 CREATE TABLE product_images (
  id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER NOT NULL REFERENCES products(id),
  storage_key TEXT NOT NULL, alt_text VARCHAR(255), sort_order INTEGER NOT NULL DEFAULT 0,
@@ -100,8 +102,11 @@ def png(color: str = "#ff8800") -> bytes:
 @pytest.fixture
 def catalog_stack(app, test_settings, tmp_path):
     test_settings.media_storage_root = tmp_path / "private-media"
-    engine = create_engine("sqlite+pysqlite:///:memory:",
-                           poolclass=StaticPool, connect_args={"check_same_thread": False})
+    engine = create_engine(
+        "sqlite+pysqlite:///:memory:",
+        poolclass=StaticPool,
+        connect_args={"check_same_thread": False},
+    )
 
     @event.listens_for(engine, "connect")
     def sqlite_functions(connection, _):
@@ -111,22 +116,40 @@ def catalog_stack(app, test_settings, tmp_path):
     now = datetime.now(UTC)
     expiry = (now + timedelta(days=1)).isoformat(sep=" ")
     stamp = now.isoformat(sep=" ")
-    user_roles = {11: "customer", 22: "support", 33: "inventory",
-                  44: "manager", 55: "super_admin", 66: "manager"}
+    user_roles = {
+        11: "customer",
+        22: "support",
+        33: "inventory",
+        44: "manager",
+        55: "super_admin",
+        66: "manager",
+    }
     with engine.begin() as conn:
         for ddl in SCHEMA.strip().split(";\n"):
             if ddl.strip():
                 conn.exec_driver_sql(ddl.strip())
         for user_id, role in user_roles.items():
             conn.exec_driver_sql(
-                "INSERT INTO users (id,full_name,email,password_hash,role,is_active,created_at,updated_at) "
-                "VALUES (?,?,?,?,?,?,?,?)",
-                (user_id, f"Test {role}", f"role{user_id}@example.com", "secret-password-hash", role,
-                 0 if user_id == 66 else 1, stamp, stamp),
+                (
+                    "INSERT INTO users (id,full_name,email,password_hash,role,"
+                    "is_active,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)"
+                ),
+                (
+                    user_id,
+                    f"Test {role}",
+                    f"role{user_id}@example.com",
+                    "secret-password-hash",
+                    role,
+                    0 if user_id == 66 else 1,
+                    stamp,
+                    stamp,
+                ),
             )
             conn.exec_driver_sql(
-                "INSERT INTO user_sessions (id,user_id,refresh_token_hash,expires_at,last_used_at,created_at) "
-                "VALUES (?,?,?,?,?,?)",
+                (
+                    "INSERT INTO user_sessions (id,user_id,refresh_token_hash,expires_at,"
+                    "last_used_at,created_at) VALUES (?,?,?,?,?,?)"
+                ),
                 (user_id + 100, user_id, f"{user_id:064d}", expiry, stamp, stamp),
             )
 
@@ -137,9 +160,14 @@ def catalog_stack(app, test_settings, tmp_path):
     app.dependency_overrides[get_unit_of_work] = db_override
     tokens = TokenService(test_settings)
     headers = {
-        user_id: {"Authorization": "Bearer " + tokens.issue_access_token(
-            user_id=user_id, role=role, session_id=user_id + 100,
-        ).token}
+        user_id: {
+            "Authorization": "Bearer "
+            + tokens.issue_access_token(
+                user_id=user_id,
+                role=role,
+                session_id=user_id + 100,
+            ).token
+        }
         for user_id, role in user_roles.items()
     }
     try:
@@ -168,26 +196,61 @@ def category(stack, *, slug="pantry", active=False, parent_id=None):
 
 
 def product(stack, category_id=None, slug="basmati-rice"):
-    return good(call(stack, 44, "POST", PROD,
-                     json={"name": "Basmati Rice", "slug": slug, "category_id": category_id,
-                           "description": "Sensitive product editorial content"}), 201).json()["data"]["id"]
+    return good(
+        call(
+            stack,
+            44,
+            "POST",
+            PROD,
+            json={
+                "name": "Basmati Rice",
+                "slug": slug,
+                "category_id": category_id,
+                "description": "Sensitive product editorial content",
+            },
+        ),
+        201,
+    ).json()["data"]["id"]
 
 
 def variant(stack, product_id, sku="RICE-1", *, default=True, active=True, price="150.00"):
-    return good(call(stack, 44, "POST", f"{PROD}/{product_id}/variants",
-                     json={"sku": sku, "variant_name": "1 kg", "unit_code": "kg", "price": price,
-                           "is_default": default, "is_active": active}), 201).json()["data"]["id"]
+    return good(
+        call(
+            stack,
+            44,
+            "POST",
+            f"{PROD}/{product_id}/variants",
+            json={
+                "sku": sku,
+                "variant_name": "1 kg",
+                "unit_code": "kg",
+                "price": price,
+                "is_default": default,
+                "is_active": active,
+            },
+        ),
+        201,
+    ).json()["data"]["id"]
 
 
 def publish(stack, product_id, enabled=True, who=44):
-    return call(stack, who, "PATCH", f"{PROD}/{product_id}/availability",
-                json={"is_active": enabled})
+    return call(
+        stack, who, "PATCH", f"{PROD}/{product_id}/availability", json={"is_active": enabled}
+    )
 
 
 def image(stack, product_id, *, color="#cc8833", primary=False):
-    return good(call(stack, 44, "POST", f"{PROD}/{product_id}/images",
-                     files={"file": ("rice.png", png(color), "image/png")},
-                     data={"alt_text": "Product photo", "is_primary": str(primary).lower()}), 201).json()["data"]["id"]
+    return good(
+        call(
+            stack,
+            44,
+            "POST",
+            f"{PROD}/{product_id}/images",
+            files={"file": ("rice.png", png(color), "image/png")},
+            data={"alt_text": "Product photo", "is_primary": str(primary).lower()},
+        ),
+        201,
+    ).json()["data"]["id"]
 
 
 def query(engine, sql, args=()):
@@ -233,26 +296,37 @@ def test_sku_conflicts_across_products_are_atomic_and_private(catalog_stack):
     stack = catalog_stack
     a, b = product(stack, slug="rice-a"), product(stack, slug="rice-b")
     variant(stack, a, "DUPLICATE-SKU")
-    duplicate = call(stack, 44, "POST", f"{PROD}/{b}/variants",
-                     json={"sku": "duplicate-sku", "variant_name": "1 kg",
-                           "unit_code": "kg", "price": "9.00"})
+    duplicate = call(
+        stack,
+        44,
+        "POST",
+        f"{PROD}/{b}/variants",
+        json={"sku": "duplicate-sku", "variant_name": "1 kg", "unit_code": "kg", "price": "9.00"},
+    )
     assert duplicate.status_code == 409
     assert_private(duplicate)
     assert query(stack[1], "SELECT COUNT(*) FROM product_variants")[0][0] == 1
-    assert query(stack[1], "SELECT COUNT(*) FROM audit_logs WHERE action='catalog.variant.created'")[0][0] == 1
+    assert (
+        query(stack[1], "SELECT COUNT(*) FROM audit_logs WHERE action='catalog.variant.created'")[
+            0
+        ][0]
+        == 1
+    )
 
 
 def test_default_variant_promotion_and_published_invariant(catalog_stack):
     stack = catalog_stack
     p = product(stack)
-    a = variant(stack, p)
+    variant(stack, p)
     b = variant(stack, p, sku="RICE-2", default=False)
     good(publish(stack, p), 200)
     good(call(stack, 44, "PATCH", f"{PROD}/{p}/variants/{b}", json={"is_default": True}), 200)
     assert query(stack[1], "SELECT id FROM product_variants WHERE is_default=1") == [(b,)]
     failure = call(stack, 44, "PATCH", f"{PROD}/{p}/variants/{b}", json={"is_active": False})
     assert failure.status_code == 409
-    assert query(stack[1], "SELECT id FROM product_variants WHERE is_default=1 AND is_active=1") == [(b,)]
+    assert query(
+        stack[1], "SELECT id FROM product_variants WHERE is_default=1 AND is_active=1"
+    ) == [(b,)]
     assert query(stack[1], "SELECT id, is_active FROM products WHERE id=?", (p,)) == [(p, 1)]
 
 
@@ -268,33 +342,61 @@ def test_primary_media_rotation_and_cross_product_isolation(catalog_stack):
     good(call(stack, 44, "DELETE", f"{PROD}/{a}/images/{other}"), 204)
     assert query(stack[1], "SELECT id FROM product_images WHERE is_primary=1") == [(first,)]
     assert query(stack[1], "SELECT COUNT(*) FROM product_images") == [(1,)]
-    assert query(stack[1], "SELECT COUNT(*) FROM audit_logs WHERE action='catalog.product_image.deleted'") == [(1,)]
+    assert query(
+        stack[1], "SELECT COUNT(*) FROM audit_logs WHERE action='catalog.product_image.deleted'"
+    ) == [(1,)]
     assert len(list((stack[3] / "private-media" / "product-images").glob("*"))) == 1
 
 
-@pytest.mark.parametrize("who,can_categories,can_products,can_variants,can_publish,can_images", [
-    (11, False, False, False, False, False),
-    (22, False, False, False, False, False),
-    (33, True, False, True, True, False),
-    (44, True, True, True, True, True),
-    (55, True, True, True, True, True),
-    (66, False, False, False, False, False),  # inactive manager
-])
+@pytest.mark.parametrize(
+    "who,can_categories,can_products,can_variants,can_publish,can_images",
+    [
+        (11, False, False, False, False, False),
+        (22, False, False, False, False, False),
+        (33, True, False, True, True, False),
+        (44, True, True, True, True, True),
+        (55, True, True, True, True, True),
+        (66, False, False, False, False, False),  # inactive manager
+    ],
+)
 def test_signed_token_authorization_matrix(
-    catalog_stack, who, can_categories, can_products, can_variants, can_publish, can_images,
+    catalog_stack,
+    who,
+    can_categories,
+    can_products,
+    can_variants,
+    can_publish,
+    can_images,
 ):
     stack = catalog_stack
     p = product(stack)
     results = [
         call(stack, who, "POST", CAT, json={"name": "New", "slug": f"new-{who}"}),
         call(stack, who, "POST", PROD, json={"name": "Rice", "slug": f"rice-{who}"}),
-        call(stack, who, "POST", f"{PROD}/{p}/variants",
-             json={"sku": f"SKU-{who}", "variant_name": "Piece", "unit_code": "piece", "price": "3.00"}),
+        call(
+            stack,
+            who,
+            "POST",
+            f"{PROD}/{p}/variants",
+            json={
+                "sku": f"SKU-{who}",
+                "variant_name": "Piece",
+                "unit_code": "piece",
+                "price": "3.00",
+            },
+        ),
         publish(stack, p, False, who=who),
-        call(stack, who, "POST", f"{PROD}/{p}/images",
-             files={"file": ("rice.png", png(), "image/png")}),
+        call(
+            stack,
+            who,
+            "POST",
+            f"{PROD}/{p}/images",
+            files={"file": ("rice.png", png(), "image/png")},
+        ),
     ]
-    for response, allowed in zip(results, (can_categories,can_products,can_variants,can_publish,can_images)):
+    for response, allowed in zip(
+        results, (can_categories, can_products, can_variants, can_publish, can_images), strict=True
+    ):
         assert response.status_code in ({200, 201} if allowed else {401, 403}), response.text
         if not allowed and response.status_code == 403:
             assert_private(response)
@@ -306,7 +408,10 @@ def test_unauthorized_and_revoked_sessions_never_modify_catalog(catalog_stack):
     before = query(stack[1], "SELECT COUNT(*) FROM audit_logs")[0][0]
     assert call(stack, None, "POST", CAT, json={"name": "No", "slug": "no"}).status_code == 401
     with stack[1].begin() as conn:
-        conn.exec_driver_sql("UPDATE user_sessions SET revoked_at=? WHERE user_id=44", (datetime.now(UTC).isoformat(sep=" "),))
+        conn.exec_driver_sql(
+            "UPDATE user_sessions SET revoked_at=? WHERE user_id=44",
+            (datetime.now(UTC).isoformat(sep=" "),),
+        )
     assert call(stack, 44, "PATCH", f"{PROD}/{p}", json={"name": "Stolen"}).status_code == 401
     assert query(stack[1], "SELECT COUNT(*) FROM audit_logs")[0][0] == before
     assert query(stack[1], "SELECT name FROM products WHERE id=?", (p,)) == [("Basmati Rice",)]
@@ -318,8 +423,20 @@ def test_audit_trail_is_coupled_to_commits_and_excludes_sensitive_media_keys(cat
     p = product(stack, c)
     vid = variant(stack, p)
     iid = image(stack, p)
-    assert call(stack, 44, "PATCH", f"{PROD}/{p}/variants/{vid}", json={"price": "-3.00"}).status_code == 422
-    assert call(stack, 44, "POST", f"{PROD}/{p}/images", files={"file": ("hack.png", b"not an image", "image/png")}).status_code == 422
+    assert (
+        call(stack, 44, "PATCH", f"{PROD}/{p}/variants/{vid}", json={"price": "-3.00"}).status_code
+        == 422
+    )
+    assert (
+        call(
+            stack,
+            44,
+            "POST",
+            f"{PROD}/{p}/images",
+            files={"file": ("hack.png", b"not an image", "image/png")},
+        ).status_code
+        == 422
+    )
     assert query(stack[1], "SELECT COUNT(*) FROM audit_logs")[0][0] == 4
     details = str(query(stack[1], "SELECT before_data,after_data FROM audit_logs"))
     stored_key = query(stack[1], "SELECT storage_key FROM product_images WHERE id=?", (iid,))[0][0]
@@ -334,7 +451,10 @@ def test_duplicate_slug_and_archive_preconditions_preserve_consistent_state(cata
     c = category(stack)
     assert call(stack, 44, "POST", CAT, json={"name": "Again", "slug": "pantry"}).status_code == 409
     p = product(stack, c)
-    assert call(stack, 44, "POST", PROD, json={"name": "Again", "slug": "basmati-rice"}).status_code == 409
+    assert (
+        call(stack, 44, "POST", PROD, json={"name": "Again", "slug": "basmati-rice"}).status_code
+        == 409
+    )
     assert publish(stack, p).status_code == 409
     assert query(stack[1], "SELECT is_active FROM products WHERE id=?", (p,)) == [(0,)]
     assert query(stack[1], "SELECT COUNT(*) FROM categories") == [(1,)]
@@ -354,19 +474,43 @@ def test_public_category_and_draft_filtering(catalog_stack):
     good(publish(stack, p), 200)
     categories = good(call(stack, None, "GET", f"{ROOT}/categories"), 200)
     assert categories.json()["data"][0]["product_count"] == 1
-    assert good(call(stack, None, "GET", f"{ROOT}/categories/pantry"), 200).json()["data"]["product_count"] == 1
-    assert good(call(stack, None, "GET", f"{ROOT}/products?category=pantry"), 200).json()["pagination"]["total_items"] == 1
+    assert (
+        good(call(stack, None, "GET", f"{ROOT}/categories/pantry"), 200).json()["data"][
+            "product_count"
+        ]
+        == 1
+    )
+    assert (
+        good(call(stack, None, "GET", f"{ROOT}/products?category=pantry"), 200).json()[
+            "pagination"
+        ]["total_items"]
+        == 1
+    )
 
-@pytest.mark.parametrize("who,expected_read", [
-    (None, 401), (11, 403), (22, 200), (33, 200),
-    (44, 200), (55, 200), (66, 401),
-])
+
+@pytest.mark.parametrize(
+    "who,expected_read",
+    [
+        (None, 401),
+        (11, 403),
+        (22, 200),
+        (33, 200),
+        (44, 200),
+        (55, 200),
+        (66, 401),
+    ],
+)
 def test_admin_read_privacy_and_role_boundary(catalog_stack, who, expected_read):
     stack = catalog_stack
     p = product(stack)
     img = image(stack, p)
-    for path in (CAT, PROD, f"{PROD}/{p}/variants", f"{PROD}/{p}/images",
-                 f"{PROD}/{p}/images/{img}/content"):
+    for path in (
+        CAT,
+        PROD,
+        f"{PROD}/{p}/variants",
+        f"{PROD}/{p}/images",
+        f"{PROD}/{p}/images/{img}/content",
+    ):
         response = call(stack, who, "GET", path)
         assert response.status_code == expected_read, (path, who, response.text)
         assert_private(response)
@@ -377,6 +521,7 @@ def test_admin_read_privacy_and_role_boundary(catalog_stack, who, expected_read)
 def test_media_upload_audit_failure_rolls_back_database_and_stored_file(catalog_stack, monkeypatch):
     """Simulate a late in-transaction failure after the private file has been saved."""
     from app.repositories.audit import AuditLogRepository
+
     stack = catalog_stack
     p = product(stack)
 
@@ -385,15 +530,25 @@ def test_media_upload_audit_failure_rolls_back_database_and_stored_file(catalog_
 
     monkeypatch.setattr(AuditLogRepository, "add", fail_audit)
     with pytest.raises(RuntimeError, match="injected audit-store failure"):
-        call(stack, 44, "POST", f"{PROD}/{p}/images",
-             files={"file": ("rice.png", png(), "image/png")})
+        call(
+            stack,
+            44,
+            "POST",
+            f"{PROD}/{p}/images",
+            files={"file": ("rice.png", png(), "image/png")},
+        )
     assert query(stack[1], "SELECT COUNT(*) FROM product_images") == [(0,)]
-    assert query(stack[1], "SELECT COUNT(*) FROM audit_logs WHERE action='catalog.product_image.created'") == [(0,)]
+    assert query(
+        stack[1], "SELECT COUNT(*) FROM audit_logs WHERE action='catalog.product_image.created'"
+    ) == [(0,)]
     assert not list((stack[3] / "private-media" / "product-images").glob("*"))
 
 
-def test_category_creation_audit_failure_rolls_back_uncommitted_category(catalog_stack, monkeypatch):
+def test_category_creation_audit_failure_rolls_back_uncommitted_category(
+    catalog_stack, monkeypatch
+):
     from app.repositories.audit import AuditLogRepository
+
     stack = catalog_stack
 
     def fail_audit(*_args, **_kwargs):
@@ -428,7 +583,12 @@ def test_media_public_response_never_exposes_object_keys(catalog_stack):
     assert "password_hash" not in details
     assert "refresh_token_hash" not in details
     assert f"{ROOT}/media/product-images/{iid}" in details
-    assert good(call(stack, None, "GET", f"{ROOT}/media/product-images/{iid}"), 200).headers["cache-control"] == "no-store"
+    assert (
+        good(call(stack, None, "GET", f"{ROOT}/media/product-images/{iid}"), 200).headers[
+            "cache-control"
+        ]
+        == "no-store"
+    )
 
 
 def test_public_openapi_image_contract_does_not_advertise_private_storage_key(app):

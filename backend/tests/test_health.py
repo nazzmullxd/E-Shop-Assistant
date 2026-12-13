@@ -1,8 +1,8 @@
+from conftest import FakeDatabaseSession
 from fastapi.testclient import TestClient
 
-from conftest import FakeDatabaseSession
-from app.main import create_app
 from app.db.session import get_db
+from app.main import create_app
 
 
 def test_liveness_does_not_require_database(client: TestClient) -> None:
@@ -77,7 +77,10 @@ def test_docs_are_disabled_in_production(test_settings) -> None:  # type: ignore
     from pydantic import SecretStr
 
     production_settings = test_settings.model_copy(
-        update={"app_env": "production", "database_url": SecretStr("postgresql+psycopg://x:x@localhost/x")}
+        update={
+            "app_env": "production",
+            "database_url": SecretStr("postgresql+psycopg://x:x@localhost/x"),
+        }
     )
     production_app = create_app(production_settings)
     with TestClient(production_app) as client:
@@ -89,7 +92,7 @@ def test_production_debug_mode_is_rejected() -> None:
     import pytest
     from pydantic import ValidationError
 
-    from app.core.config import Settings
+    from app.config import Settings
 
     with pytest.raises(ValidationError):
         Settings(_env_file=None, app_env="production", app_debug=True)
@@ -99,15 +102,14 @@ def test_wildcard_cors_origin_is_rejected() -> None:
     import pytest
     from pydantic import ValidationError
 
-    from app.core.config import Settings
+    from app.config import Settings
 
     with pytest.raises(ValidationError):
         Settings(_env_file=None, cors_origins=["*"])
 
 
-
 def test_store_currency_code_is_normalized() -> None:
-    from app.core.config import Settings
+    from app.config import Settings
 
     settings = Settings(_env_file=None, store_currency_code="bdt")
 
@@ -118,7 +120,7 @@ def test_invalid_store_currency_code_is_rejected() -> None:
     import pytest
     from pydantic import ValidationError
 
-    from app.core.config import Settings
+    from app.config import Settings
 
     with pytest.raises(ValidationError):
         Settings(_env_file=None, store_currency_code="taka")

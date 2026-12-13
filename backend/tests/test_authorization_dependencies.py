@@ -6,10 +6,8 @@ import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
-from app.core.exceptions import AppError, app_error_handler
-
-from app.dependencies.authentication import get_current_principal
-from app.dependencies.authorization import require_any_permission, require_permissions
+from app.dependencies import get_current_principal, require_any_permission, require_permissions
+from app.errors import AppError, app_error_handler
 from app.security.permissions import Permission
 
 

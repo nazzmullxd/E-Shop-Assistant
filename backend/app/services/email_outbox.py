@@ -5,10 +5,10 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from email.utils import make_msgid
 
-from app.core.config import Settings
+from app.config import Settings
 from app.db.unit_of_work import SqlAlchemyUnitOfWork
 from app.models.email_outbox import EmailOutboxMessage
-from app.security.email_outbox import decode_encryption_key, encrypt_payload
+from app.security.email_outbox import SUPPORTED_TEMPLATES, decode_encryption_key, encrypt_payload
 
 
 class EmailOutboxService:
@@ -27,16 +27,12 @@ class EmailOutboxService:
         token: str | None = None,
         expires_at: datetime | None = None,
     ) -> EmailOutboxMessage | None:
-        if not self.settings.email_outbox_enabled or self.settings.email_delivery_mode == "disabled":
+        if (
+            not self.settings.email_outbox_enabled
+            or self.settings.email_delivery_mode == "disabled"
+        ):
             return None
-        if template not in {
-            "email_verification",
-            "staff_invitation",
-            "password_reset",
-            "password_changed",
-            "customer_email_change",
-            "customer_email_changed",
-        }:
+        if template not in SUPPORTED_TEMPLATES:
             raise ValueError("Unsupported email outbox template")
         if not recipient or "\r" in recipient or "\n" in recipient:
             raise ValueError("Invalid email recipient")

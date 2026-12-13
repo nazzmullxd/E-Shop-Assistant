@@ -6,18 +6,19 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from app.db.unit_of_work import SqlAlchemyUnitOfWork
+from app.errors import InvalidPaginationError, ResourceNotFoundError, rollback_on_error
 from app.models.audit import AuditLog
-from app.schemas.delivery import (
-    CustomerAddressCreateRequest, CustomerAddressUpdateRequest,
-    CustomerAddressServiceabilityCheckRequest,
-)
-
 from app.models.delivery import CustomerAddress
-from app.repositories.delivery import CustomerAddressRepository
-from app.services.delivery_serviceability import DeliveryServiceabilityResolver, ServiceabilityResult
-from app.repositories.identity import UserRepository
+from app.schemas.delivery import (
+    CustomerAddressCreateRequest,
+    CustomerAddressServiceabilityCheckRequest,
+    CustomerAddressUpdateRequest,
+)
 from app.security.permissions import Permission, ensure_role_has_permissions
-from app.services.errors import InvalidPaginationError, ResourceNotFoundError, rollback_on_error
+from app.services.delivery_serviceability import (
+    DeliveryServiceabilityResolver,
+    ServiceabilityResult,
+)
 from app.services.sessions import AuthenticatedPrincipal
 
 
@@ -35,43 +36,49 @@ class CustomerAddressService:
     """Resolve address ownership from the authenticated customer, never input IDs."""
 
     def __init__(
-        self,
-        *,
-        addresses: CustomerAddressRepository,
-        users: UserRepository,
-        uow: SqlAlchemyUnitOfWork | None = None,
-        serviceability: DeliveryServiceabilityResolver | None = None,
+        self, *, uow: SqlAlchemyUnitOfWork, serviceability: DeliveryServiceabilityResolver
     ) -> None:
-        self.addresses = addresses
-        self.users = users
         self.uow = uow
+        self.addresses = uow.customer_addresses
+        self.users = uow.users
         self.serviceability = serviceability
 
     @staticmethod
     def _require_active_customer(principal: AuthenticatedPrincipal) -> int:
-        ensure_role_has_permissions(
-            principal.user.role, Permission.CUSTOMER_ADDRESSES_MANAGE_OWN
-        )
+        ensure_role_has_permissions(principal.user.role, Permission.CUSTOMER_ADDRESSES_MANAGE_OWN)
         return principal.user.id
 
     def _ensure_customer(self, user_id: int, *, lock: bool = False) -> None:
-        lookup = self.users.get_active_customer_by_id_for_update if lock else self.users.get_active_customer_by_id
+        lookup = (
+            self.users.get_active_customer_by_id_for_update
+            if lock
+            else self.users.get_active_customer_by_id
+        )
         if lookup(user_id) is None:
             raise ResourceNotFoundError("Customer account")
 
-    def _owned_address(self, user_id: int, address_id: int, *, lock: bool = False) -> CustomerAddress:
-        lookup = self.addresses.get_owned_by_id_for_update if lock else self.addresses.get_owned_by_id
+    def _owned_address(
+        self, user_id: int, address_id: int, *, lock: bool = False
+    ) -> CustomerAddress:
+        lookup = (
+            self.addresses.get_owned_by_id_for_update if lock else self.addresses.get_owned_by_id
+        )
         address = lookup(user_id=user_id, address_id=address_id)
         if address is None:
             raise ResourceNotFoundError("Saved address")
         return address
 
     def _audit_change(self, user_id: int, address_id: int, action: str, after_data: dict) -> None:
-        self.uow.audit_logs.add(AuditLog(
-            actor_user_id=user_id, action=f"customer.address.{action}",
-            entity_type="customer_address", entity_id=str(address_id),
-            before_data=None, after_data=after_data,
-        ))
+        self.uow.audit_logs.add(
+            AuditLog(
+                actor_user_id=user_id,
+                action=f"customer.address.{action}",
+                entity_type="customer_address",
+                entity_id=str(address_id),
+                before_data=None,
+                after_data=after_data,
+            )
+        )
 
     def list_own_addresses(
         self,
@@ -122,9 +129,10 @@ class CustomerAddressService:
 
         return self._owned_address(user_id, address_id)
 
-
     def check_draft_serviceability(
-        self, *, principal: AuthenticatedPrincipal,
+        self,
+        *,
+        principal: AuthenticatedPrincipal,
         payload: CustomerAddressServiceabilityCheckRequest,
     ) -> ServiceabilityResult:
         """Evaluate a proposed locality for an active customer, without persisting it.
@@ -134,20 +142,21 @@ class CustomerAddressService:
         """
         user_id = self._require_active_customer(principal)
         self._ensure_customer(user_id)
-        if self.serviceability is None:
-            raise RuntimeError("A delivery serviceability resolver is required.")
         validated = CustomerAddressServiceabilityCheckRequest.model_validate(payload)
         return self.serviceability.check(**validated.model_dump())
 
     def check_saved_address_serviceability(
-        self, *, principal: AuthenticatedPrincipal, address_id: int,
+        self,
+        *,
+        principal: AuthenticatedPrincipal,
+        address_id: int,
     ) -> ServiceabilityResult:
         """Use an owner-scoped address lookup before evaluating delivery coverage."""
         address = self.get_own_address(principal=principal, address_id=address_id)
-        if self.serviceability is None:
-            raise RuntimeError("A delivery serviceability resolver is required.")
         return self.serviceability.check(
-            city=address.city, area=address.area, postal_code=address.postal_code,
+            city=address.city,
+            area=address.area,
+            postal_code=address.postal_code,
         )
 
     def create_own_address(
@@ -159,8 +168,6 @@ class CustomerAddressService:
         for this customer, including simultaneous first-address requests.
         """
         user_id = self._require_active_customer(principal)
-        if self.uow is None:
-            raise RuntimeError("A Unit of Work is required for address writes.")
         fields = CustomerAddressCreateRequest.model_validate(payload).model_dump()
         with rollback_on_error(self.uow):
             self._ensure_customer(user_id, lock=True)
@@ -179,16 +186,19 @@ class CustomerAddressService:
             return record
 
     def update_own_address(
-        self, *, principal: AuthenticatedPrincipal, address_id: int,
+        self,
+        *,
+        principal: AuthenticatedPrincipal,
+        address_id: int,
         payload: CustomerAddressUpdateRequest,
     ) -> CustomerAddress:
         """Update allowlisted address fields without changing the default flag."""
         user_id = self._require_active_customer(principal)
-        if self.uow is None:
-            raise RuntimeError("A Unit of Work is required for address writes.")
         if address_id <= 0:
             raise ResourceNotFoundError("Saved address")
-        validated = CustomerAddressUpdateRequest.model_validate(payload.model_dump(exclude_unset=True))
+        validated = CustomerAddressUpdateRequest.model_validate(
+            payload.model_dump(exclude_unset=True)
+        )
         changes = validated.model_dump(exclude_unset=True, exclude={"is_default"})
         with rollback_on_error(self.uow):
             self._ensure_customer(user_id, lock=True)
@@ -205,14 +215,13 @@ class CustomerAddressService:
                 return address
 
             address.updated_at = datetime.now(UTC)
-            self._audit_change(user_id, address.id, "updated", {"changed_fields": sorted(changed_fields)})
+            self._audit_change(
+                user_id, address.id, "updated", {"changed_fields": sorted(changed_fields)}
+            )
             self.uow.commit()
             return address
 
-
-    def delete_own_address(
-        self, *, principal: AuthenticatedPrincipal, address_id: int
-    ) -> None:
+    def delete_own_address(self, *, principal: AuthenticatedPrincipal, address_id: int) -> None:
         """Remove an owned address and promote a deterministic successor if needed.
 
         Lock the customer row before the address row to match the create/update
@@ -220,8 +229,6 @@ class CustomerAddressService:
         Removing a non-default address never changes the existing default.
         """
         user_id = self._require_active_customer(principal)
-        if self.uow is None:
-            raise RuntimeError("A Unit of Work is required for address writes.")
         if address_id <= 0:
             raise ResourceNotFoundError("Saved address")
         with rollback_on_error(self.uow):
@@ -243,10 +250,15 @@ class CustomerAddressService:
                 successor.is_default = True
                 successor.updated_at = datetime.now(UTC)
 
-            self._audit_change(user_id, address_id, "deleted", {
-                "was_default": was_default,
-                "replacement_address_id": successor.id if successor is not None else None,
-            })
+            self._audit_change(
+                user_id,
+                address_id,
+                "deleted",
+                {
+                    "was_default": was_default,
+                    "replacement_address_id": successor.id if successor is not None else None,
+                },
+            )
             self.uow.commit()
 
     def select_own_default_address(
@@ -259,8 +271,6 @@ class CustomerAddressService:
         the target so PostgreSQL's immediate partial unique index is respected.
         """
         user_id = self._require_active_customer(principal)
-        if self.uow is None:
-            raise RuntimeError("A Unit of Work is required for address writes.")
         if address_id <= 0:
             raise ResourceNotFoundError("Saved address")
         with rollback_on_error(self.uow):
@@ -276,6 +286,8 @@ class CustomerAddressService:
             self.uow.flush()
             address.is_default = True
             address.updated_at = datetime.now(UTC)
-            self._audit_change(user_id, address_id, "default_selected", {"selected_as_default": True})
+            self._audit_change(
+                user_id, address_id, "default_selected", {"selected_as_default": True}
+            )
             self.uow.commit()
             return address

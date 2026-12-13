@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -11,19 +12,37 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.api.v1.router import api_v1_router
-from app.core.config import Settings, get_settings
-from app.core.exceptions import (
+from app.api.router import api_v1_router
+from app.config import Settings, get_settings
+from app.db.session import dispose_engine
+from app.errors import (
     AppError,
     app_error_handler,
     database_error_handler,
     http_error_handler,
+    private_response_headers,
     unhandled_error_handler,
     validation_error_handler,
 )
-from app.core.logging import configure_logging
-from app.db.session import dispose_engine
 from app.middleware.request_id import RequestIDMiddleware
+
+
+def configure_logging(level: str = "INFO") -> None:
+    """Configure concise console logging without duplicating existing handlers."""
+    root_logger = logging.getLogger()
+    root_logger.setLevel(level)
+
+    if not root_logger.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(
+            logging.Formatter(
+                fmt="%(asctime)s %(levelname)s %(name)s - %(message)s",
+                datefmt="%Y-%m-%dT%H:%M:%S",
+            )
+        )
+        root_logger.addHandler(handler)
+
+    logging.getLogger("sqlalchemy.engine").setLevel("WARNING")
 
 
 @asynccontextmanager
@@ -73,22 +92,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Error and validation responses must also be private; endpoint-only
         # headers are insufficient when dependencies reject requests early.
         response = await call_next(request)
-        if (
-            request.url.path.startswith(f"{active_settings.api_v1_prefix}/admin/inventory/")
-            or request.url.path.startswith(f"{active_settings.api_v1_prefix}/customers/me/cart")
-            or request.url.path.startswith(f"{active_settings.api_v1_prefix}/customers/me/checkout")
-            or request.url.path.startswith(f"{active_settings.api_v1_prefix}/customers/me/orders")
-            or request.url.path.startswith(f"{active_settings.api_v1_prefix}/admin/orders")
-            or request.url.path.startswith(f"{active_settings.api_v1_prefix}/admin/delivery/")
-            or request.url.path.startswith(f"{active_settings.api_v1_prefix}/admin/assistant")
-            or request.url.path.startswith(f"{active_settings.api_v1_prefix}/admin/support")
-            or request.url.path.startswith(f"{active_settings.api_v1_prefix}/admin/knowledge")
-            or request.url.path.startswith(
-                f"{active_settings.api_v1_prefix}/customers/me/assistant"
-            )
-        ):
-            response.headers["Cache-Control"] = "private, no-store"
-            response.headers["Pragma"] = "no-cache"
+        response.headers.update(private_response_headers(request))
         return response
 
     application.include_router(api_v1_router, prefix=active_settings.api_v1_prefix)

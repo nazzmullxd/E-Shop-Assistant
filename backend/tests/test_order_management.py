@@ -1,22 +1,23 @@
 """Offline MVP Part 04 order lifecycle and inventory integration tests."""
+
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
+from test_inventory_reservations import EXPIRY, NOW, FakeUOW, batch, reserve
 
+from app.errors import BusinessConflictError, PermissionDeniedError, ResourceNotFoundError
 from app.models.commerce import OrderStatusHistory, PaymentTransaction
 from app.models.inventory import InventoryMovement
-from app.schemas.orders import ManagerOrderStatusUpdateRequest
 from app.schemas.inventory_contracts import StockReservationCommand
-from app.services.errors import BusinessConflictError, PermissionDeniedError, ResourceNotFoundError
+from app.schemas.orders import ManagerOrderStatusUpdateRequest
 from app.services.inventory_reservations import InventoryReservationService
 from app.services.order_management import OrderManagementService
-from test_inventory_reservations import EXPIRY, NOW, FakeUOW, batch, reserve
 
 
 class FakeUsers:
@@ -48,7 +49,7 @@ class FakeOrders:
     def list_for_manager(self, *, limit, offset, status=None):
         if status is not None and self.uow.order.status != status:
             return [], 0
-        return [self.uow.order][offset:offset + limit], 1
+        return [self.uow.order][offset : offset + limit], 1
 
     def pending_expiry_candidates(self, *, created_before, limit):
         return self.expiry_ids[:limit]
@@ -56,8 +57,13 @@ class FakeOrders:
 
 class OrderFakeUOW(FakeUOW):
     def __init__(self, role="customer"):
-        super().__init__("12", [batch(70, "8", expiry=NOW.date() + timedelta(days=20)),
-                                 batch(71, "8", expiry=NOW.date() + timedelta(days=30))])
+        super().__init__(
+            "12",
+            [
+                batch(70, "8", expiry=NOW.date() + timedelta(days=20)),
+                batch(71, "8", expiry=NOW.date() + timedelta(days=30)),
+            ],
+        )
         self.item.product_id = 4
         self.item.product_name_snapshot = "Rice"
         self.item.variant_name_snapshot = "5 kg"
@@ -104,11 +110,20 @@ class OrderFakeUOW(FakeUOW):
 
     def capture_snapshot(self):
         self._snapshot = {
-            "order": (self.order.status, self.order.payment_status, self.order.paid_amount,
-                      self.order.cancelled_at, self.order.updated_at),
-            "batches": {key: (row.remaining_quantity, row.status) for key, row in self.batches.items()},
-            "reservations": [(row.status, row.closed_at, row.updated_at)
-                             for row in self.inventory_allocations.rows],
+            "order": (
+                self.order.status,
+                self.order.payment_status,
+                self.order.paid_amount,
+                self.order.cancelled_at,
+                self.order.updated_at,
+            ),
+            "batches": {
+                key: (row.remaining_quantity, row.status) for key, row in self.batches.items()
+            },
+            "reservations": [
+                (row.status, row.closed_at, row.updated_at)
+                for row in self.inventory_allocations.rows
+            ],
             "movements": len(self.inventory_allocations.movements),
             "allocations": len(self.inventory_allocations.allocations),
             "audits": len(self.audits),
@@ -124,17 +139,24 @@ class OrderFakeUOW(FakeUOW):
         self.rollbacks += 1
         self.committed = False
         if self._snapshot is not None:
-            (self.order.status, self.order.payment_status, self.order.paid_amount,
-             self.order.cancelled_at, self.order.updated_at) = self._snapshot["order"]
+            (
+                self.order.status,
+                self.order.payment_status,
+                self.order.paid_amount,
+                self.order.cancelled_at,
+                self.order.updated_at,
+            ) = self._snapshot["order"]
             for key, values in self._snapshot["batches"].items():
                 self.batches[key].remaining_quantity, self.batches[key].status = values
-            for row, values in zip(self.inventory_allocations.rows, self._snapshot["reservations"]):
+            for row, values in zip(
+                self.inventory_allocations.rows, self._snapshot["reservations"], strict=True
+            ):
                 row.status, row.closed_at, row.updated_at = values
-            del self.inventory_allocations.movements[self._snapshot["movements"]:]
-            del self.inventory_allocations.allocations[self._snapshot["allocations"]:]
-            del self.audits[self._snapshot["audits"]:]
-            del self.added[self._snapshot["added"]:]
-            del self.order.status_history[self._snapshot["history"]:]
+            del self.inventory_allocations.movements[self._snapshot["movements"] :]
+            del self.inventory_allocations.allocations[self._snapshot["allocations"] :]
+            del self.audits[self._snapshot["audits"] :]
+            del self.added[self._snapshot["added"] :]
+            del self.order.status_history[self._snapshot["history"] :]
             self._snapshot = None
 
     def flush(self):
@@ -162,7 +184,9 @@ def test_customer_can_list_and_read_only_owned_orders():
     from app.services.order_management import CustomerOrderService
 
     repo = SimpleNamespace(
-        get_for_customer=lambda **kwargs: uow.order if kwargs == {"order_id": 31, "customer_id": 5} else None,
+        get_for_customer=lambda **kwargs: (
+            uow.order if kwargs == {"order_id": 31, "customer_id": 5} else None
+        ),
         list_for_customer=lambda **kwargs: [uow.order],
         count_for_customer=lambda **kwargs: 1,
     )
@@ -187,7 +211,9 @@ def test_customer_cancellation_releases_holds_without_physical_stock_deduction()
     assert not uow.inventory_allocations.movements
     assert uow.order.cancelled_at == NOW
     assert uow.commits == 1
-    assert any(isinstance(row, OrderStatusHistory) and row.new_status == "cancelled" for row in uow.added)
+    assert any(
+        isinstance(row, OrderStatusHistory) and row.new_status == "cancelled" for row in uow.added
+    )
 
 
 def test_customer_cancellation_is_idempotent():
@@ -213,7 +239,9 @@ def test_customer_cannot_cancel_another_customers_order():
 def test_staff_cannot_use_customer_cancellation():
     uow = OrderFakeUOW(role="manager")
     with pytest.raises(PermissionDeniedError):
-        OrderManagementService(uow).cancel_customer_order(principal=principal("manager"), order_id=31)
+        OrderManagementService(uow).cancel_customer_order(
+            principal=principal("manager"), order_id=31
+        )
     assert uow.commits == 0
 
 
@@ -233,15 +261,21 @@ def test_manager_confirmation_consumes_fefo_holds_once():
     prepare_holds(uow)
     service = OrderManagementService(uow)
     result = service.transition_manager_order(
-        principal=principal("manager"), order_id=31, target_status="confirmed",
+        principal=principal("manager"),
+        order_id=31,
+        target_status="confirmed",
     )
     assert result.changed and result.order.status == "confirmed"
     assert all(row.status == "consumed" for row in uow.inventory_allocations.rows)
     assert len(uow.inventory_allocations.movements) == 2
-    assert sum((row.quantity_delta for row in uow.inventory_allocations.movements), Decimal(0)) == Decimal("-12")
+    assert sum(
+        (row.quantity_delta for row in uow.inventory_allocations.movements), Decimal(0)
+    ) == Decimal("-12")
     assert uow.commits == 1
     replay = service.transition_manager_order(
-        principal=principal("manager"), order_id=31, target_status="confirmed",
+        principal=principal("manager"),
+        order_id=31,
+        target_status="confirmed",
     )
     assert not replay.changed
     assert len(uow.inventory_allocations.movements) == 2
@@ -254,7 +288,9 @@ def test_confirmation_failure_rolls_back_order_and_all_inventory_writes():
     uow.batches[71].status = "quarantined"
     with pytest.raises(BusinessConflictError):
         OrderManagementService(uow).transition_manager_order(
-            principal=principal("manager"), order_id=31, target_status="confirmed",
+            principal=principal("manager"),
+            order_id=31,
+            target_status="confirmed",
         )
     # The fake session records rollback rather than emulating SQLAlchemy's
     # in-memory identity-map expiration; persisted state is asserted through
@@ -269,23 +305,35 @@ def test_multi_item_confirmation_rolls_back_first_fefo_consumption_if_second_ite
     uow = OrderFakeUOW(role="manager")
     prepare_holds(uow)
     second_item = SimpleNamespace(
-        id=52, order_id=31, variant_id=8, quantity=Decimal("1"),
-        product_name_snapshot="Sugar", variant_name_snapshot="1 kg",
-        sku_snapshot="SUGAR-1", unit_code_snapshot="kg", package_content_snapshot="1 kg",
+        id=52,
+        order_id=31,
+        variant_id=8,
+        quantity=Decimal("1"),
+        product_name_snapshot="Sugar",
+        variant_name_snapshot="1 kg",
+        sku_snapshot="SUGAR-1",
+        unit_code_snapshot="kg",
+        package_content_snapshot="1 kg",
     )
     uow.extra_items[52] = second_item
     uow.order.items.append(second_item)
     uow.batches[72] = batch(72, "1", expiry=NOW.date() + timedelta(days=10))
-    InventoryReservationService(uow).reserve(StockReservationCommand(
-        order_item_id=52, quantity="1", expires_at=EXPIRY,
-    ))
+    InventoryReservationService(uow).reserve(
+        StockReservationCommand(
+            order_item_id=52,
+            quantity="1",
+            expires_at=EXPIRY,
+        )
+    )
     uow.batches[72].status = "quarantined"
     before_batches = {key: row.remaining_quantity for key, row in uow.batches.items()}
     uow.capture_snapshot()
 
     with pytest.raises(BusinessConflictError):
         OrderManagementService(uow).transition_manager_order(
-            principal=principal("manager"), order_id=31, target_status="confirmed",
+            principal=principal("manager"),
+            order_id=31,
+            target_status="confirmed",
         )
 
     assert uow.rollbacks == 1 and uow.commits == 0
@@ -300,7 +348,9 @@ def test_invalid_manager_status_jump_is_rejected():
     uow = OrderFakeUOW(role="manager")
     with pytest.raises(BusinessConflictError):
         OrderManagementService(uow).transition_manager_order(
-            principal=principal("manager"), order_id=31, target_status="packed",
+            principal=principal("manager"),
+            order_id=31,
+            target_status="packed",
         )
     assert uow.order.status == "pending" and uow.commits == 0
 
@@ -311,11 +361,15 @@ def test_manager_status_progression_and_explicit_cod_cash_collection():
     service = OrderManagementService(uow)
     for status in ("confirmed", "processing", "packed", "out_for_delivery"):
         result = service.transition_manager_order(
-            principal=principal("manager"), order_id=31, target_status=status,
+            principal=principal("manager"),
+            order_id=31,
+            target_status=status,
         )
         assert result.order.status == status
     delivered = service.transition_manager_order(
-        principal=principal("manager"), order_id=31, target_status="delivered",
+        principal=principal("manager"),
+        order_id=31,
+        target_status="delivered",
         cod_cash_collected=True,
     )
     assert delivered.order.status == "delivered"
@@ -326,7 +380,9 @@ def test_manager_status_progression_and_explicit_cod_cash_collection():
     assert cash_records[0].gateway == "cash_on_delivery"
     # Repeating the delivered transition does not create a second cash record.
     replay = service.transition_manager_order(
-        principal=principal("manager"), order_id=31, target_status="delivered",
+        principal=principal("manager"),
+        order_id=31,
+        target_status="delivered",
         cod_cash_collected=True,
     )
     assert not replay.changed
@@ -345,7 +401,9 @@ def test_manager_cannot_confirm_after_reservation_expiry_order_is_auto_cancelled
     prepare_holds(uow)
     uow.now = EXPIRY
     result = OrderManagementService(uow).transition_manager_order(
-        principal=principal("manager"), order_id=31, target_status="confirmed",
+        principal=principal("manager"),
+        order_id=31,
+        target_status="confirmed",
     )
     assert result.order.status == "cancelled"
     assert "expired" in result.message
@@ -398,12 +456,16 @@ def test_manager_cancel_pending_order_releases_holds_and_is_idempotent():
     prepare_holds(uow)
     service = OrderManagementService(uow)
     result = service.cancel_manager_order(
-        principal=principal("manager"), order_id=31, reason="Customer requested cancellation",
+        principal=principal("manager"),
+        order_id=31,
+        reason="Customer requested cancellation",
     )
     assert result.order.status == "cancelled"
     assert all(row.status == "released" for row in uow.inventory_allocations.rows)
     again = service.cancel_manager_order(
-        principal=principal("manager"), order_id=31, reason="Customer requested cancellation",
+        principal=principal("manager"),
+        order_id=31,
+        reason="Customer requested cancellation",
     )
     assert not again.changed
     assert uow.commits == 1
@@ -413,7 +475,9 @@ def test_inventory_role_cannot_fulfill_orders():
     uow = OrderFakeUOW(role="inventory")
     with pytest.raises(PermissionDeniedError):
         OrderManagementService(uow).transition_manager_order(
-            principal=principal("inventory"), order_id=31, target_status="confirmed",
+            principal=principal("inventory"),
+            order_id=31,
+            target_status="confirmed",
         )
 
 
@@ -433,24 +497,34 @@ def test_admin_list_and_detail_require_manager_order_read_permission():
 
 
 def test_order_api_routes_are_registered_and_no_store_for_private_order_paths():
-    from app.main import create_app
-    from app.core.exceptions import _customer_private_headers
     from starlette.requests import Request
 
-    paths = {path.removeprefix('/api/v1') for path in create_app().openapi()['paths']}
+    from app.errors import private_response_headers
+    from app.main import create_app
+
+    paths = {path.removeprefix("/api/v1") for path in create_app().openapi()["paths"]}
     assert "/customers/me/orders" in paths
     assert "/customers/me/orders/{order_id}" in paths
     assert "/customers/me/orders/{order_id}/cancel" in paths
     assert "/admin/orders" in paths
     assert "/admin/orders/{order_id}/status" in paths
     assert "/admin/orders/{order_id}/cancel" in paths
-    request = Request({
-        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
-        "method": "GET", "scheme": "http", "path": "/api/v1/admin/orders/31",
-        "raw_path": b"/api/v1/admin/orders/31", "query_string": b"",
-        "headers": [], "client": ("127.0.0.1", 12345), "server": ("test", 80),
-    })
-    assert _customer_private_headers(request)["Cache-Control"] == "private, no-store"
+    request = Request(
+        {
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": "GET",
+            "scheme": "http",
+            "path": "/api/v1/admin/orders/31",
+            "raw_path": b"/api/v1/admin/orders/31",
+            "query_string": b"",
+            "headers": [],
+            "client": ("127.0.0.1", 12345),
+            "server": ("test", 80),
+        }
+    )
+    assert private_response_headers(request)["Cache-Control"] == "private, no-store"
 
 
 def test_cod_status_contract_rejects_unapproved_statuses_and_extra_fields():
@@ -488,8 +562,7 @@ def test_expiry_does_not_restore_physical_stock_because_holds_never_deducted():
 
 
 def test_customer_order_http_list_returns_private_customer_scoped_response():
-    from app.dependencies.authentication import get_current_principal
-    from app.dependencies.services import get_customer_order_service
+    from app.dependencies import get_current_principal, get_customer_order_service
     from app.main import create_app
     from app.services.order_management import CustomerOrderService
 
@@ -511,29 +584,30 @@ def test_customer_order_http_list_returns_private_customer_scoped_response():
 
 
 def test_customer_order_http_detail_hides_other_customers_order():
-    from app.dependencies.authentication import get_current_principal
-    from app.dependencies.services import get_customer_order_service
+    from app.dependencies import get_current_principal, get_customer_order_service
     from app.main import create_app
     from app.services.order_management import CustomerOrderService
 
     uow = OrderFakeUOW()
     repo = SimpleNamespace(
         get_for_customer=lambda **kwargs: uow.order if kwargs["customer_id"] == 5 else None,
-        list_for_customer=lambda **kwargs: [], count_for_customer=lambda **kwargs: 0,
+        list_for_customer=lambda **kwargs: [],
+        count_for_customer=lambda **kwargs: 0,
     )
     app = create_app()
     app.dependency_overrides[get_current_principal] = lambda: principal()
     app.dependency_overrides[get_customer_order_service] = lambda: CustomerOrderService(repo)
     client = TestClient(app)
-    response = client.get("/api/v1/customers/me/orders/31", headers={"Authorization": "Bearer test"})
+    response = client.get(
+        "/api/v1/customers/me/orders/31", headers={"Authorization": "Bearer test"}
+    )
     assert response.status_code == 200, response.text
     assert response.headers["cache-control"] == "private, no-store"
     assert response.json()["data"]["recipient_phone"] == "01700000000"
 
 
 def test_admin_order_status_http_route_uses_service_and_no_store_cache():
-    from app.dependencies.authentication import get_current_principal
-    from app.dependencies.services import get_order_management_service
+    from app.dependencies import get_current_principal, get_order_management_service
     from app.main import create_app
 
     uow = OrderFakeUOW(role="manager")
@@ -544,7 +618,8 @@ def test_admin_order_status_http_route_uses_service_and_no_store_cache():
     app.dependency_overrides[get_order_management_service] = lambda: service
     client = TestClient(app)
     response = client.patch(
-        "/api/v1/admin/orders/31/status", json={"status": "confirmed"},
+        "/api/v1/admin/orders/31/status",
+        json={"status": "confirmed"},
         headers={"Authorization": "Bearer test"},
     )
     assert response.status_code == 200, response.text
@@ -553,33 +628,37 @@ def test_admin_order_status_http_route_uses_service_and_no_store_cache():
 
 
 def test_support_staff_cannot_read_manager_order_api():
-    from app.dependencies.authentication import get_current_principal
+    from app.dependencies import get_current_principal
     from app.main import create_app
 
     app = create_app()
     app.dependency_overrides[get_current_principal] = lambda: principal("support")
     response = TestClient(app).get(
-        "/api/v1/admin/orders", headers={"Authorization": "Bearer test"},
+        "/api/v1/admin/orders",
+        headers={"Authorization": "Bearer test"},
     )
     assert response.status_code == 403
     assert response.headers["cache-control"] == "private, no-store"
 
 
-@pytest.mark.parametrize("states,future,expected", [
-    (("reserved", "reserved"), False, True),
-    (("expired", "expired"), False, True),
-    (("released", "released"), True, True),
-    (("reserved", "reserved"), True, False),
-    (("expired", "expired"), True, False),
-    (("reserved", "released"), False, False),
-    (("consumed", "consumed"), False, False),
-])
+@pytest.mark.parametrize(
+    "states,future,expected",
+    [
+        (("reserved", "reserved"), False, True),
+        (("expired", "expired"), False, True),
+        (("released", "released"), True, True),
+        (("reserved", "reserved"), True, False),
+        (("expired", "expired"), True, False),
+        (("reserved", "released"), False, False),
+        (("consumed", "consumed"), False, False),
+    ],
+)
 def test_expiry_worker_preserves_group_rules_and_cancellation_audit(states, future, expected):
     uow = OrderFakeUOW()
     prepare_holds(uow)
     uow.now = EXPIRY
     uow.orders.expiry_ids = [31]
-    for row, state in zip(uow.inventory_allocations.rows, states):
+    for row, state in zip(uow.inventory_allocations.rows, states, strict=True):
         row.status = state
         row.expires_at = EXPIRY + timedelta(seconds=int(future))
     result = OrderManagementService(uow).expire_due_pending_orders(limit=10)

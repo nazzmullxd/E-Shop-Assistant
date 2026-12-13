@@ -11,7 +11,9 @@ def test_integrity_error_is_returned_as_safe_conflict(test_settings) -> None:
 
     @application.get("/test/integrity-error")
     def trigger_integrity_error():
-        raise IntegrityError("INSERT INTO users", {"password": "do-not-leak"}, RuntimeError("duplicate"))
+        raise IntegrityError(
+            "INSERT INTO users", {"password": "do-not-leak"}, RuntimeError("duplicate")
+        )
 
     with TestClient(application) as client:
         response = client.get("/test/integrity-error")

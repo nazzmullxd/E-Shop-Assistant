@@ -9,24 +9,22 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy.exc import IntegrityError
 
 from app.db.unit_of_work import SqlAlchemyUnitOfWork
-from app.models.audit import AuditLog
-from app.models.identity import StaffInvitation, User
-from app.security.tokens import (
-    generate_staff_invitation_token,
-    hash_staff_invitation_token,
-)
-from app.security.passwords import PasswordManager
-from app.services.auth_audit import add_auth_audit_event, persist_auth_audit_event
-from app.security.permissions import Permission, ensure_role_has_permissions
-from app.services.email_outbox import EmailOutboxService
-from app.services.errors import (
+from app.errors import (
     BusinessConflictError,
     InvalidStaffInvitationError,
     PermissionDeniedError,
     ResourceNotFoundError,
 )
-
-STAFF_ROLES = frozenset({"support", "inventory", "manager", "super_admin"})
+from app.models.audit import AuditLog
+from app.models.identity import StaffInvitation, User
+from app.security.passwords import PasswordManager
+from app.security.permissions import STAFF_ROLES, Permission, ensure_role_has_permissions
+from app.security.tokens import (
+    generate_staff_invitation_token,
+    hash_staff_invitation_token,
+)
+from app.services.auth_audit import add_auth_audit_event, persist_auth_audit_event
+from app.services.email_outbox import EmailOutboxService
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,7 +55,7 @@ class StaffAdministrationService:
         uow: SqlAlchemyUnitOfWork,
         passwords: PasswordManager,
         invitation_ttl: timedelta = timedelta(hours=48),
-        email_outbox: EmailOutboxService | None = None,
+        email_outbox: EmailOutboxService,
     ) -> None:
         self.uow = uow
         self.passwords = passwords
@@ -88,7 +86,9 @@ class StaffAdministrationService:
     @staticmethod
     def _require_staff_role(role: str) -> None:
         if role not in STAFF_ROLES:
-            raise BusinessConflictError("Only staff roles can be assigned through staff administration.")
+            raise BusinessConflictError(
+                "Only staff roles can be assigned through staff administration."
+            )
 
     def _audit(
         self,
@@ -173,8 +173,10 @@ class StaffAdministrationService:
             unclaimed_password_hash = self.passwords.hash_password(secrets.token_urlsafe(48))
             self._authorize_actor(actor_id, lock=True)
             self.uow.users.lock_email_address(normalized_email)
-            pending_email_change = self.uow.customer_email_change_requests.get_pending_by_email_for_update(
-                email=normalized_email
+            pending_email_change = (
+                self.uow.customer_email_change_requests.get_pending_by_email_for_update(
+                    email=normalized_email
+                )
             )
             if pending_email_change is not None:
                 if pending_email_change.expires_at <= now:
@@ -221,7 +223,7 @@ class StaffAdministrationService:
                 },
                 ip_address=ip_address,
             )
-            if self.email_outbox is not None and staff.email:
+            if staff.email:
                 self.email_outbox.enqueue(
                     self.uow,
                     template="staff_invitation",
@@ -287,9 +289,6 @@ class StaffAdministrationService:
             )
             self.uow.commit()
             return StaffOperationResult(staff=staff)
-        except (BusinessConflictError, ResourceNotFoundError):
-            self.uow.rollback()
-            raise
         except Exception:
             self.uow.rollback()
             raise
@@ -317,7 +316,10 @@ class StaffAdministrationService:
                     raise BusinessConflictError(
                         "This staff member must accept the pending invitation before activation."
                     )
-                if self.uow.staff_invitations.has_invitation_history(user_id=staff.id) and staff.email_verified_at is None:
+                if (
+                    self.uow.staff_invitations.has_invitation_history(user_id=staff.id)
+                    and staff.email_verified_at is None
+                ):
                     raise BusinessConflictError(
                         "This staff member must accept a new invitation before activation."
                     )
@@ -379,9 +381,6 @@ class StaffAdministrationService:
             )
             self.uow.commit()
             return StaffOperationResult(staff=staff)
-        except (BusinessConflictError, ResourceNotFoundError):
-            self.uow.rollback()
-            raise
         except Exception:
             self.uow.rollback()
             raise
@@ -402,7 +401,9 @@ class StaffAdministrationService:
             if staff.email_verified_at is not None:
                 raise BusinessConflictError("This staff invitation has already been accepted.")
             if staff.is_active:
-                raise BusinessConflictError("An active staff account does not require an invitation.")
+                raise BusinessConflictError(
+                    "An active staff account does not require an invitation."
+                )
             invitation_token = self._issue_invitation(user=staff, now=now)
             self._audit(
                 actor_id=actor_id,
@@ -412,7 +413,7 @@ class StaffAdministrationService:
                 after={"invitation_status": "pending", "token_rotated": True},
                 ip_address=ip_address,
             )
-            if self.email_outbox is not None and staff.email:
+            if staff.email:
                 self.email_outbox.enqueue(
                     self.uow,
                     template="staff_invitation",
@@ -422,9 +423,6 @@ class StaffAdministrationService:
                 )
             self.uow.commit()
             return StaffOperationResult(staff=staff, invitation_token=invitation_token)
-        except (BusinessConflictError, ResourceNotFoundError):
-            self.uow.rollback()
-            raise
         except Exception:
             self.uow.rollback()
             raise
@@ -446,7 +444,11 @@ class StaffAdministrationService:
                 action="auth.staff_invitation.failed",
                 ip_address=ip_address,
                 user_agent=user_agent,
-                metadata={"outcome": "failure", "reason": "invalid_or_expired_invitation", "request_id": request_id},
+                metadata={
+                    "outcome": "failure",
+                    "reason": "invalid_or_expired_invitation",
+                    "request_id": request_id,
+                },
             )
             raise InvalidStaffInvitationError() from exc
 
@@ -522,10 +524,13 @@ class StaffAdministrationService:
                 action="auth.staff_invitation.failed",
                 ip_address=ip_address,
                 user_agent=user_agent,
-                metadata={"outcome": "failure", "reason": "invalid_or_expired_invitation", "request_id": request_id},
+                metadata={
+                    "outcome": "failure",
+                    "reason": "invalid_or_expired_invitation",
+                    "request_id": request_id,
+                },
             )
             raise
         except Exception:
             self.uow.rollback()
             raise
-

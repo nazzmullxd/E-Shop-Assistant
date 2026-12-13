@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
 import sys
+from pathlib import Path
 
 from sqlalchemy import create_engine, delete, func, select
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND_ROOT))
 
-from app.core.config import get_settings  # noqa: E402
+from app.config import get_settings  # noqa: E402
 from app.models.identity import AuthRateLimitBucket  # noqa: E402
 
 

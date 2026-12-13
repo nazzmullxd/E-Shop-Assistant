@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from scripts.validate_orm_schema import extract_table_columns
+from scripts.validate_orm_schema import main as validate_orm_schema
 from sqlalchemy import ForeignKeyConstraint
 from sqlalchemy.orm import configure_mappers
 
-from app.db.base import Base
 import app.models
-from scripts.validate_orm_schema import main as validate_orm_schema, extract_table_columns
+from app.db.base import Base
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -53,7 +54,9 @@ def test_all_orm_tables_have_primary_keys() -> None:
 
 def test_view_mapping_is_excluded_from_alembic_metadata() -> None:
     assert "variant_inventory_availability" not in Base.metadata.tables
-    assert app.models.VariantInventoryAvailability.__table__.name == "variant_inventory_availability"
+    assert (
+        app.models.VariantInventoryAvailability.__table__.name == "variant_inventory_availability"
+    )
 
 
 def test_relationship_mappers_configure() -> None:
@@ -90,13 +93,43 @@ def test_full_static_orm_ddl_contract_checker_passes() -> None:
     assert validate_orm_schema() == 0
 
 
+def test_bootstrap_validation_rejects_seeded_data_and_destructive_statements() -> None:
+    from scripts.validate_orm_schema import bootstrap_sql_errors
+
+    view = "CREATE VIEW variant_inventory_availability AS SELECT 1;"
+    for statement in (
+        "INSERT INTO users VALUES (1);",
+        "UPDATE users SET id = 2;",
+        "DELETE FROM users;",
+        "TRUNCATE TABLE users;",
+        "DROP TABLE users;",
+    ):
+        assert bootstrap_sql_errors([view, statement])
+    assert bootstrap_sql_errors(["CREATE TABLE users (id INT);"])
+
+
+def test_bootstrap_validation_ignores_comment_examples() -> None:
+    from scripts.validate_orm_schema import bootstrap_sql_errors
+
+    sql = "-- Never INSERT INTO users or DROP TABLE users.\n"
+    sql += "CREATE OR REPLACE VIEW variant_inventory_availability AS SELECT 1;"
+    assert bootstrap_sql_errors([sql]) == []
+
+
 def test_staff_invitation_model_has_single_pending_invitation_constraint() -> None:
     table = Base.metadata.tables["staff_invitations"]
     indexes = {index.name: index for index in table.indexes}
     assert indexes["uq_staff_invitations_pending_user"].unique is True
-    assert indexes["uq_staff_invitations_pending_user"].dialect_options["postgresql"]["where"] is not None
-    assert "accepted_at" in str(indexes["uq_staff_invitations_pending_user"].dialect_options["postgresql"]["where"])
-    assert "revoked_at" in str(indexes["uq_staff_invitations_pending_user"].dialect_options["postgresql"]["where"])
+    assert (
+        indexes["uq_staff_invitations_pending_user"].dialect_options["postgresql"]["where"]
+        is not None
+    )
+    assert "accepted_at" in str(
+        indexes["uq_staff_invitations_pending_user"].dialect_options["postgresql"]["where"]
+    )
+    assert "revoked_at" in str(
+        indexes["uq_staff_invitations_pending_user"].dialect_options["postgresql"]["where"]
+    )
 
 
 def test_consolidated_models_keep_public_exports_and_metadata_identity() -> None:

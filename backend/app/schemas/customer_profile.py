@@ -72,7 +72,7 @@ class CustomerProfileUpdateRequest(BaseModel):
         return prefix + digits
 
     @model_validator(mode="after")
-    def require_at_least_one_change(self) -> "CustomerProfileUpdateRequest":
+    def require_at_least_one_change(self) -> CustomerProfileUpdateRequest:
         if not self.model_fields_set:
             raise ValueError("At least one editable profile field must be supplied.")
         return self

@@ -7,8 +7,8 @@ import {
   cartTotal,
   createDemoState,
   demoReply,
-  restoreDemo
-} from '../src/lib/demo/model.ts';
+  restoreDemo,
+} from '../src/features/demo/model.ts';
 
 test('checkout allocates earliest eligible expiry, excludes expired stock, and clears the cart', () => {
   let s = createDemoState();
@@ -19,9 +19,9 @@ test('checkout allocates earliest eligible expiry, excludes expired stock, and c
   assert.equal(order.total, 51500);
   assert.deepEqual(order.lines[0].allocations, [
     { lotId: 102, quantity: 4000 },
-    { lotId: 103, quantity: 1000 }
+    { lotId: 103, quantity: 1000 },
   ]);
-  assert.equal(s.lots.find((l) => l.id === 104).quantity, 2000);
+  assert.equal(s.lots.find(l => l.id === 104).quantity, 2000);
   assert.equal(available(s, 2), 2000);
   assert.equal(s.cart.length, 0);
 });
@@ -35,7 +35,7 @@ test('overselling fails atomically and whole packs refuse fractional quantities'
   );
   s = act(s, { type: 'cart', productId: 2, quantity: 6000 });
   const before = structuredClone(s);
-  s.lots.find((l) => l.id === 102).quantity = 0;
+  s.lots.find(l => l.id === 102).quantity = 0;
   const snapshot = structuredClone(s);
   assert.throws(() => act(s, { type: 'checkout', addressId: 701 }), /no longer available/);
   assert.deepEqual(s, snapshot);
@@ -49,7 +49,7 @@ test('money stays in paisa and fractional units produce an exact cart and delive
     type: 'address',
     label: 'Office',
     address: 'A fictional address outside the city',
-    area: 'Outside Dhaka'
+    area: 'Outside Dhaka',
   });
   s = act(s, { type: 'checkout', addressId: s.addresses.at(-1).id });
   assert.equal(s.orders[0].total, 17750);
@@ -74,7 +74,7 @@ test('role and lifecycle guards prevent support stock writes and delivery skippi
         productId: 1,
         quantity: 1000,
         expiresOn: '2027-01-01',
-        supplier: 'Demo supplier'
+        supplier: 'Demo supplier',
       }),
     /permission/
   );
@@ -86,7 +86,7 @@ test('role and lifecycle guards prevent support stock writes and delivery skippi
   s = act(s, { type: 'role', role: 'delivery' });
   s = act(s, { type: 'advance', orderId: 1002 });
   s = act(s, { type: 'advance', orderId: 1002, note: 'Received by sample customer' });
-  assert.equal(s.orders.find((o) => o.id === 1002).status, 'delivered');
+  assert.equal(s.orders.find(o => o.id === 1002).status, 'delivered');
   assert.throws(() => act(s, { type: 'advance', orderId: 1002 }), /no next/);
 });
 
@@ -101,9 +101,9 @@ test('catalog updates preserve past order prices and hidden products can be remo
     category: 'Grains',
     price: 8800,
     unit: 'kg',
-    fractional: true
+    fractional: true,
   });
-  assert.equal(s.orders.find((o) => o.id === 1002).lines[0].price, 7800);
+  assert.equal(s.orders.find(o => o.id === 1002).lines[0].price, 7800);
   s = act(s, { type: 'toggle-product', productId: 1 });
   s = act(s, { type: 'role', role: 'customer' });
   assert.throws(() => act(s, { type: 'checkout', addressId: 701 }), /no longer available/);
@@ -119,7 +119,7 @@ test('receiving stock changes low-stock assistant insights without external mode
     productId: 2,
     quantity: 10000,
     expiresOn: '2027-02-01',
-    supplier: 'Demo dairy'
+    supplier: 'Demo dairy',
   });
   assert.equal(available(s, 2), 17000);
   assert.doesNotMatch(demoReply(s, 'What should we reorder?').text, /Fresh whole milk/);
@@ -130,7 +130,7 @@ test('receiving stock changes low-stock assistant insights without external mode
         productId: 2,
         quantity: 1000,
         expiresOn: '2026-01-01',
-        supplier: 'Demo dairy'
+        supplier: 'Demo dairy',
       }),
     /expiry date/
   );
@@ -146,7 +146,7 @@ test('assistant budgets, ownership, published guidance and role restrictions sta
   const support = act(s, { type: 'role', role: 'support' });
   assert.match(demoReply(support, 'Show inventory').text, /not available/);
   assert.deepEqual(demoReply(support, 'Open requests').sources, [
-    { label: 'Support requests', view: 'tickets' }
+    { label: 'Support requests', view: 'tickets' },
   ]);
   const staff = act(s, { type: 'role', role: 'admin' });
   const changed = act(staff, { type: 'publish', articleId: 603 });
@@ -168,7 +168,7 @@ test('internal support notes are staff-only writes and customers cannot reply to
   );
   s = act(s, { type: 'role', role: 'support' });
   s = act(s, { type: 'reply', ticketId: 501, text: 'Staff-only note', internal: true });
-  assert.equal(s.tickets.find((t) => t.id === 501).messages.at(-1).internal, true);
+  assert.equal(s.tickets.find(t => t.id === 501).messages.at(-1).internal, true);
 });
 
 test('staff invitations and verification are simulations with role constraints', () => {
@@ -193,7 +193,7 @@ test('staff invitations and verification are simulations with role constraints',
     type: 'profile',
     name: 'Sample Name',
     email: 'changed@example.com',
-    phone: '01700000000'
+    phone: '01700000000',
   });
   assert.equal(s.profile.verified, false);
   s = act(s, { type: 'verify-email' });
@@ -204,7 +204,7 @@ test('versioned event replay survives reload and rejects corrupt, unknown or ove
   const events = [
     { type: 'cart', productId: 1, quantity: 1250 },
     { type: 'checkout', addressId: 701 },
-    { type: 'role', role: 'support' }
+    { type: 'role', role: 'support' },
   ];
   const restored = restoreDemo(JSON.stringify({ version: 1, events }));
   assert.equal(restored.state.role, 'support');
@@ -215,9 +215,10 @@ test('versioned event replay survives reload and rejects corrupt, unknown or ove
     JSON.stringify({ version: 2, events }),
     JSON.stringify({ version: 1, events: [{ type: 'unknown' }] }),
     JSON.stringify({ version: 1, events: Array(501).fill({ type: 'role', role: 'admin' }) }),
-    'x'.repeat(512001)
-  ])
+    'x'.repeat(512001),
+  ]) {
     assert.deepEqual(restoreDemo(raw).state, createDemoState());
+  }
   assert.equal(ACCESS.support.includes('inventory'), false);
   assert.equal(ACCESS.customer.includes('team'), false);
 });

@@ -100,6 +100,7 @@ def test_opt_in_legacy_plaintext_is_upgraded(monkeypatch: pytest.MonkeyPatch) ->
 
 def test_dummy_hash_matches_default_password_hasher_policy() -> None:
     from argon2 import extract_parameters
+
     from app.services.authentication import _dummy_password_hash
 
     dummy = _dummy_password_hash()

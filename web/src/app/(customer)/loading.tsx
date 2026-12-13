@@ -1,1 +1,1 @@
-export { SectionLoading as default } from '@/components/shared/states';
+export { SectionLoading as default } from '@/components/states';

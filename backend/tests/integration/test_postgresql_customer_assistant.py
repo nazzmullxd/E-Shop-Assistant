@@ -1,4 +1,5 @@
 """Opt-in PostgreSQL checks for published knowledge retrieval and AI-run telemetry."""
+
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -29,7 +30,8 @@ def test_published_article_search_and_ai_run_trace_persist_then_rollback(postgre
     postgres_session.flush()
 
     found = KnowledgeArticleRepository(postgres_session).search_published(
-        query="delivery address", limit=3,
+        query="delivery address",
+        limit=3,
     )
     assert any(item.id == article.id for item in found)
     assert all(item.id != unpublished.id for item in found)

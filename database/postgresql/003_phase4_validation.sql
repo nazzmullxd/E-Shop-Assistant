@@ -18,7 +18,7 @@ DECLARE
         'ai_run_steps', 'ai_suggestions', 'ai_approvals', 'audit_logs', 'store_settings'
     ];
     missing_tables TEXT;
-    table_name TEXT;
+    checked_table_name TEXT;
     has_rows BOOLEAN;
     fk_count INTEGER;
     required_index_count INTEGER;
@@ -98,11 +98,11 @@ BEGIN
         RAISE EXCEPTION 'Phase 4 validation failed. Expected 8 Phase 4 indexes; found %.', required_index_count;
     END IF;
 
-    FOREACH table_name IN ARRAY expected_tables LOOP
-        EXECUTE FORMAT('SELECT EXISTS (SELECT 1 FROM public.%I LIMIT 1)', table_name)
+    FOREACH checked_table_name IN ARRAY expected_tables LOOP
+        EXECUTE FORMAT('SELECT EXISTS (SELECT 1 FROM public.%I LIMIT 1)', checked_table_name)
            INTO has_rows;
         IF has_rows THEN
-            RAISE EXCEPTION 'Phase 4 clean-schema validation failed: table % contains records. Use a separate empty validation database.', table_name;
+            RAISE EXCEPTION 'Phase 4 clean-schema validation failed: table % contains records. Use a separate empty validation database.', checked_table_name;
         END IF;
     END LOOP;
 

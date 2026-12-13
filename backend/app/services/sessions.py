@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from app.db.unit_of_work import SqlAlchemyUnitOfWork
+from app.errors import AuthenticationRequiredError, ResourceNotFoundError, rollback_on_error
 from app.models.identity import User, UserSession
 from app.security.tokens import (
     AccessTokenClaims,
@@ -15,7 +16,6 @@ from app.security.tokens import (
     hash_refresh_token,
 )
 from app.services.auth_audit import add_auth_audit_event
-from app.services.errors import AuthenticationRequiredError, ResourceNotFoundError, rollback_on_error
 
 logger = logging.getLogger(__name__)
 
@@ -165,7 +165,11 @@ class SessionService:
                 session_id=session.id,
                 ip_address=ip_address,
                 user_agent=user_agent,
-                metadata={"outcome": "success", "reason": "user_initiated", "request_id": request_id},
+                metadata={
+                    "outcome": "success",
+                    "reason": "user_initiated",
+                    "request_id": request_id,
+                },
             )
             self.uow.commit()
             return SessionRevocationResult(revoked_count=1)
@@ -250,7 +254,11 @@ class SessionService:
                 session_id=session.id,
                 ip_address=ip_address,
                 user_agent=user_agent,
-                metadata={"outcome": "success", "auth_method": "refresh_cookie", "request_id": request_id},
+                metadata={
+                    "outcome": "success",
+                    "auth_method": "refresh_cookie",
+                    "request_id": request_id,
+                },
             )
             self.uow.commit()
             logger.info(

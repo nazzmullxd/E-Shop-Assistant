@@ -24,8 +24,8 @@ from sqlalchemy import text  # noqa: E402
 
 from app.db.session import get_session_factory  # noqa: E402
 from app.db.unit_of_work import SqlAlchemyUnitOfWork  # noqa: E402
+from app.errors import BusinessConflictError  # noqa: E402
 from app.security.passwords import PasswordManager  # noqa: E402
-from app.services.errors import BusinessConflictError  # noqa: E402
 from app.services.super_admin_bootstrap import SuperAdminBootstrapService  # noqa: E402
 
 
@@ -47,7 +47,9 @@ def main() -> int:
         alembic_config = Config(str(BACKEND_ROOT / "alembic.ini"))
         alembic_config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
         expected_heads = set(ScriptDirectory.from_config(alembic_config).get_heads())
-        applied_rows = session.execute(text("SELECT version_num FROM alembic_version")).scalars().all()
+        applied_rows = (
+            session.execute(text("SELECT version_num FROM alembic_version")).scalars().all()
+        )
         if set(applied_rows) != expected_heads:
             print(
                 "Bootstrap refused: PostgreSQL must be upgraded to the current Alembic head "
@@ -74,7 +76,10 @@ def main() -> int:
         print(f"Bootstrap refused: {exc.message}", file=sys.stderr)
         return 3
     except Exception as exc:  # pragma: no cover - CLI runtime guard
-        print(f"Bootstrap failed ({type(exc).__name__}). Check server logs and database state.", file=sys.stderr)
+        print(
+            f"Bootstrap failed ({type(exc).__name__}). Check server logs and database state.",
+            file=sys.stderr,
+        )
         return 1
     finally:
         session.close()

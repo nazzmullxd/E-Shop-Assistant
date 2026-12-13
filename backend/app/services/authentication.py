@@ -1,22 +1,23 @@
 """Credential validation, login and refresh-token rotation use cases."""
 
 from __future__ import annotations
-import secrets
+
 import logging
-from collections.abc import Callable
+import secrets
 from dataclasses import dataclass
-from functools import lru_cache
 from datetime import UTC, datetime
+from functools import lru_cache
 from typing import Literal
-from app.models.identity import User, UserSession, UserSessionRefreshToken
-from app.repositories.identity import UserRepository
-from app.security.passwords import PasswordManager, default_password_hasher
-from app.services.errors import (
+
+from app.db.unit_of_work import SqlAlchemyUnitOfWork
+from app.errors import (
     AuthenticationFailedError,
     EmailNotVerifiedError,
     InvalidRefreshTokenError,
 )
-from app.db.unit_of_work import SqlAlchemyUnitOfWork
+from app.models.identity import User, UserSession, UserSessionRefreshToken
+from app.security.passwords import PasswordManager, default_password_hasher
+from app.security.permissions import STAFF_ROLES
 from app.security.tokens import (
     IssuedAccessToken,
     IssuedRefreshToken,
@@ -30,80 +31,6 @@ from app.services.auth_audit import add_auth_audit_event, persist_auth_audit_eve
 def _dummy_password_hash() -> str:
     """Lazily create a process-local dummy Argon2 hash for unknown users."""
     return default_password_hasher().hash(secrets.token_urlsafe(32))
-
-
-@dataclass(frozen=True, slots=True)
-class CredentialResult:
-    user: User
-    password_hash_upgraded: bool = False
-    legacy_password_change_recommended: bool = False
-
-
-class AuthenticationService:
-    """Validate credentials without exposing account existence or status."""
-
-    def __init__(
-        self,
-        *,
-        users: UserRepository,
-        passwords: PasswordManager,
-        commit: Callable[[], None],
-    ) -> None:
-        self.users = users
-        self.passwords = passwords
-        self.commit = commit
-
-    def authenticate(
-        self,
-        *,
-        identifier: str,
-        password: str,
-        allowed_roles: set[str] | None = None,
-        identifier_field: Literal["any", "email", "username"] = "any",
-        commit_on_upgrade: bool = True,
-    ) -> CredentialResult:
-        normalized_identifier = identifier.strip().lower() if isinstance(identifier, str) else ""
-        maximum_length = 254 if identifier_field != "username" else 100
-        if not normalized_identifier or len(normalized_identifier) > maximum_length:
-            self.passwords.burn_verification_time(password, _dummy_password_hash())
-            raise AuthenticationFailedError()
-
-        if identifier_field == "email":
-            user = self.users.get_by_email(normalized_identifier)
-        elif identifier_field == "username":
-            user = self.users.get_by_username(normalized_identifier)
-        elif identifier_field == "any":
-            user = self.users.get_by_login_identifier(normalized_identifier)
-        else:  # Defensive guard for untyped callers.
-            self.passwords.burn_verification_time(password, _dummy_password_hash())
-            raise AuthenticationFailedError()
-        if user is None:
-            self.passwords.burn_verification_time(password, _dummy_password_hash())
-            raise AuthenticationFailedError()
-
-        password_check = self.passwords.verify_and_update(password, user.password_hash)
-        if not password_check.verified or not user.is_active:
-            raise AuthenticationFailedError()
-        if allowed_roles is not None and user.role not in allowed_roles:
-            raise AuthenticationFailedError()
-
-        upgraded = password_check.replacement_hash is not None
-        if upgraded:
-            user.password_hash = password_check.replacement_hash
-            user.updated_at = datetime.now(UTC)
-            # Credential migration is a single-row write. The Unit of Work
-            # owns the transaction boundary; repositories never commit.
-            if commit_on_upgrade:
-                self.commit()
-
-        return CredentialResult(
-            user=user,
-            password_hash_upgraded=upgraded,
-            legacy_password_change_recommended=password_check.needs_password_change,
-        )
-
-
-STAFF_ROLES = frozenset({"support", "inventory", "manager", "super_admin"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,14 +50,52 @@ class LoginService:
         self,
         *,
         uow: SqlAlchemyUnitOfWork,
-        authentication: AuthenticationService,
+        passwords: PasswordManager,
         tokens: TokenService,
         require_verified_customer_email: bool = False,
     ) -> None:
         self.uow = uow
-        self.authentication = authentication
+        self.passwords = passwords
         self.tokens = tokens
         self.require_verified_customer_email = require_verified_customer_email
+
+    def _authenticate(
+        self,
+        *,
+        identifier: str,
+        password: str,
+        allowed_roles: set[str],
+        identifier_field: Literal["email", "username"],
+    ) -> tuple[User, bool]:
+        normalized_identifier = identifier.strip().lower() if isinstance(identifier, str) else ""
+        maximum_length = 254 if identifier_field != "username" else 100
+        if not normalized_identifier or len(normalized_identifier) > maximum_length:
+            self.passwords.burn_verification_time(password, _dummy_password_hash())
+            raise AuthenticationFailedError()
+
+        if identifier_field == "email":
+            user = self.uow.users.get_by_email(normalized_identifier)
+        elif identifier_field == "username":
+            user = self.uow.users.get_by_username(normalized_identifier)
+        else:  # Defensive guard for untyped callers.
+            self.passwords.burn_verification_time(password, _dummy_password_hash())
+            raise AuthenticationFailedError()
+        if user is None:
+            self.passwords.burn_verification_time(password, _dummy_password_hash())
+            raise AuthenticationFailedError()
+
+        password_check = self.passwords.verify_and_update(password, user.password_hash)
+        if not password_check.verified or not user.is_active:
+            raise AuthenticationFailedError()
+        if user.role not in allowed_roles:
+            raise AuthenticationFailedError()
+
+        upgraded = password_check.replacement_hash is not None
+        if upgraded:
+            user.password_hash = password_check.replacement_hash
+            user.updated_at = datetime.now(UTC)
+
+        return user, password_check.needs_password_change
 
     def customer_login(
         self,
@@ -182,24 +147,23 @@ class LoginService:
         request_id: str | None,
     ) -> LoginResult:
         """Keep password rehash, session insert, audit and token issuance atomic."""
-        credentials = None
+        user = None
         try:
-            credentials = self.authentication.authenticate(
+            user, password_change_recommended = self._authenticate(
                 identifier=identifier,
                 password=password,
                 allowed_roles=allowed_roles,
                 identifier_field=identifier_field,
-                commit_on_upgrade=False,
             )
             if (
                 identifier_field == "email"
                 and self.require_verified_customer_email
-                and credentials.user.email_verified_at is None
+                and user.email_verified_at is None
             ):
                 raise EmailNotVerifiedError()
             refresh = self.tokens.generate_refresh_token()
             session = UserSession(
-                user_id=credentials.user.id,
+                user_id=user.id,
                 refresh_token_hash=refresh.token_hash,
                 expires_at=refresh.expires_at,
                 user_agent=user_agent[:512] if user_agent else None,
@@ -217,14 +181,14 @@ class LoginService:
             )
 
             access = self.tokens.issue_access_token(
-                user_id=credentials.user.id,
-                role=credentials.user.role,
+                user_id=user.id,
+                role=user.role,
                 session_id=session.id,
             )
             add_auth_audit_event(
                 self.uow,
                 action="auth.login.succeeded",
-                actor_user_id=credentials.user.id,
+                actor_user_id=user.id,
                 session_id=session.id,
                 ip_address=ip_address,
                 user_agent=user_agent,
@@ -232,21 +196,21 @@ class LoginService:
                     "outcome": "success",
                     "auth_method": "password",
                     "actor_type": "customer" if identifier_field == "email" else "staff",
-                    "role": credentials.user.role,
+                    "role": user.role,
                     "request_id": request_id,
                 },
             )
             self.uow.commit()
             return LoginResult(
-                user=credentials.user,
+                user=user,
                 access_token=access,
                 refresh_token=refresh,
-                password_change_recommended=credentials.legacy_password_change_recommended,
+                password_change_recommended=password_change_recommended,
             )
         except Exception as exc:
             self.uow.rollback()
             if isinstance(exc, (AuthenticationFailedError, EmailNotVerifiedError)):
-                actor = getattr(credentials, "user", None)
+                actor = user
                 persist_auth_audit_event(
                     self.uow,
                     action="auth.login.failed",
@@ -329,7 +293,9 @@ class RefreshService:
                     # Expired historical tokens are rejected without allowing
                     # them to force-log-out a later, valid session rotation.
                     if history.expires_at > current_time:
-                        replay_session = self.uow.user_sessions.get_by_id_for_update(history.session_id)
+                        replay_session = self.uow.user_sessions.get_by_id_for_update(
+                            history.session_id
+                        )
                         if replay_session is not None:
                             audit_actor_id = replay_session.user_id
                             audit_session_id = replay_session.id
@@ -337,7 +303,10 @@ class RefreshService:
                             replay_session.revoked_at = current_time
                             self.uow.commit()
                             logger.warning(
-                                "Refresh-token reuse detected; session revoked (session_id=%s, user_id=%s)",
+                                (
+                                    "Refresh-token reuse detected; session revoked "
+                                    "(session_id=%s, user_id=%s)"
+                                ),
                                 replay_session.id,
                                 replay_session.user_id,
                             )
@@ -346,7 +315,9 @@ class RefreshService:
                 # A non-consumed history row that is no longer the current
                 # session token indicates inconsistent state. Fail closed.
                 if history is not None:
-                    inconsistent_session = self.uow.user_sessions.get_by_id_for_update(history.session_id)
+                    inconsistent_session = self.uow.user_sessions.get_by_id_for_update(
+                        history.session_id
+                    )
                     if inconsistent_session is not None:
                         audit_actor_id = inconsistent_session.user_id
                         audit_session_id = inconsistent_session.id

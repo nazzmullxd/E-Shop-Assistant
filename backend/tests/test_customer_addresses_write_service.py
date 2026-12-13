@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
+from app.errors import PermissionDeniedError, ResourceNotFoundError
 from app.schemas.delivery import CustomerAddressCreateRequest, CustomerAddressUpdateRequest
 from app.services.customer_addresses import CustomerAddressService
-from app.services.errors import PermissionDeniedError, ResourceNotFoundError
 
 
 def principal(user_id=17, role="customer"):
@@ -18,8 +19,12 @@ def principal(user_id=17, role="customer"):
 
 def create_payload(**overrides):
     values = dict(
-        label="Home", recipient_name="Amina Rahman", phone="+8801700000000",
-        address_line1="House 12, Road 4", city="Dhaka", area="Uttara",
+        label="Home",
+        recipient_name="Amina Rahman",
+        phone="+8801700000000",
+        address_line1="House 12, Road 4",
+        city="Dhaka",
+        area="Uttara",
     )
     values.update(overrides)
     return CustomerAddressCreateRequest(**values)
@@ -95,7 +100,9 @@ def setup():
     users = FakeUsers()
     addresses = FakeAddresses()
     uow = FakeUow()
-    return CustomerAddressService(addresses=addresses, users=users, uow=uow), users, addresses, uow
+    uow.users = users
+    uow.customer_addresses = addresses
+    return CustomerAddressService(uow=uow, serviceability=Mock()), users, addresses, uow
 
 
 def test_first_address_is_default_even_if_not_requested():
@@ -113,7 +120,9 @@ def test_first_address_is_default_even_if_not_requested():
 def test_following_address_is_not_default_unless_explicit():
     service, _, addresses, uow = setup()
     first = service.create_own_address(principal=principal(), payload=create_payload())
-    second = service.create_own_address(principal=principal(), payload=create_payload(label="Office"))
+    second = service.create_own_address(
+        principal=principal(), payload=create_payload(label="Office")
+    )
     assert first.is_default is True and second.is_default is False
     assert uow.commits == 2
 
@@ -134,8 +143,11 @@ def test_update_normalizes_text_and_phone_without_touching_default_flag():
     service, _, addresses, uow = setup()
     record = service.create_own_address(principal=principal(), payload=create_payload())
     changed = service.update_own_address(
-        principal=principal(), address_id=record.id,
-        payload=CustomerAddressUpdateRequest(city="  Chattogram  ", phone=" 017 1234 5678 ", label="Office"),
+        principal=principal(),
+        address_id=record.id,
+        payload=CustomerAddressUpdateRequest(
+            city="  Chattogram  ", phone=" 017 1234 5678 ", label="Office"
+        ),
     )
     assert changed is record
     assert changed.city == "Chattogram"
@@ -151,9 +163,12 @@ def test_update_normalizes_text_and_phone_without_touching_default_flag():
 
 def test_update_can_clear_optional_fields():
     service, _, _, _ = setup()
-    record = service.create_own_address(principal=principal(), payload=create_payload(area="Uttara"))
+    record = service.create_own_address(
+        principal=principal(), payload=create_payload(area="Uttara")
+    )
     result = service.update_own_address(
-        principal=principal(), address_id=record.id,
+        principal=principal(),
+        address_id=record.id,
         payload=CustomerAddressUpdateRequest(area=None, postal_code="  1230 "),
     )
     assert result.area is None and result.postal_code == "1230"
@@ -163,7 +178,8 @@ def test_noop_update_rolls_back_without_audit_noise():
     service, _, _, uow = setup()
     address = service.create_own_address(principal=principal(), payload=create_payload())
     result = service.update_own_address(
-        principal=principal(), address_id=address.id,
+        principal=principal(),
+        address_id=address.id,
         payload=CustomerAddressUpdateRequest(city="Dhaka"),
     )
     assert result is address
@@ -177,7 +193,8 @@ def test_other_customers_address_returns_same_404_as_unknown():
     for address_id in (address.id, 99999):
         with pytest.raises(ResourceNotFoundError):
             service.update_own_address(
-                principal=principal(55), address_id=address_id,
+                principal=principal(55),
+                address_id=address_id,
                 payload=CustomerAddressUpdateRequest(city="Elsewhere"),
             )
     assert address.city == "Dhaka"

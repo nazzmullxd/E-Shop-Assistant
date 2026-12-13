@@ -6,6 +6,11 @@
 **/.ruff_cache/
 **/.pytest_cache/
 **/.mypy_cache/
+**/.cache/
+**/.turbo/
+**/.coverage*
+**/coverage/
+**/htmlcov/
 /backend/
 /database/
 /deploy/

@@ -1,4 +1,5 @@
 """Image type/security checks, storage path restrictions and recovery worker."""
+
 from __future__ import annotations
 
 import io
@@ -8,8 +9,8 @@ import time
 import pytest
 from PIL import Image
 
-from app.core.exceptions import AppError
-from app.services.media_storage import LocalMediaStore, MAX_UPLOAD_BYTES, validate_image
+from app.errors import AppError
+from app.services.media_storage import MAX_UPLOAD_BYTES, LocalMediaStore, validate_image
 from app.workers.media_cleanup import reconcile
 
 
@@ -31,11 +32,14 @@ def webp():
     return buf.getvalue()
 
 
-@pytest.mark.parametrize("data,mime,filename,ext", [
-    (png(), "image/png", "soup.PNG", "png"),
-    (jpeg(), "image/jpeg", "soup.jpeg", "jpg"),
-    (webp(), "image/webp", "soup.webp", "webp"),
-])
+@pytest.mark.parametrize(
+    "data,mime,filename,ext",
+    [
+        (png(), "image/png", "soup.PNG", "png"),
+        (jpeg(), "image/jpeg", "soup.jpeg", "jpg"),
+        (webp(), "image/webp", "soup.webp", "webp"),
+    ],
+)
 def test_validate_reencodes_supported_image(data, mime, filename, ext):
     image = validate_image(data, content_type=mime, filename=filename)
     assert image.extension == ext and image.content_type == mime
@@ -43,16 +47,19 @@ def test_validate_reencodes_supported_image(data, mime, filename, ext):
         decoded.verify()
 
 
-@pytest.mark.parametrize("data,mime,filename", [
-    (b"<svg><script>alert(1)</script></svg>", "image/svg+xml", "x.svg"),
-    (b"GIF89a123456789", "image/gif", "a.gif"),
-    (b"", "image/png", "a.png"),
-    (b"abc", "image/png", "a.png"),
-    (png(), "image/jpeg", "a.png"),
-    (png(), "image/png", "a.webp"),
-    (png(), "application/octet-stream", "a.png"),
-    (b"Q" * (MAX_UPLOAD_BYTES + 1), "image/png", "a.png"),
-])
+@pytest.mark.parametrize(
+    "data,mime,filename",
+    [
+        (b"<svg><script>alert(1)</script></svg>", "image/svg+xml", "x.svg"),
+        (b"GIF89a123456789", "image/gif", "a.gif"),
+        (b"", "image/png", "a.png"),
+        (b"abc", "image/png", "a.png"),
+        (png(), "image/jpeg", "a.png"),
+        (png(), "image/png", "a.webp"),
+        (png(), "application/octet-stream", "a.png"),
+        (b"Q" * (MAX_UPLOAD_BYTES + 1), "image/png", "a.png"),
+    ],
+)
 def test_reject_invalid_or_misdeclared_media(data, mime, filename):
     with pytest.raises(AppError) as exc:
         validate_image(data, content_type=mime, filename=filename)
@@ -83,8 +90,16 @@ def test_local_store_creates_random_private_files_and_no_client_paths(tmp_path):
     assert not (store.root / key).exists()
 
 
-@pytest.mark.parametrize("key", ["../etc/passwd", "/tmp/file", "product-images/../../etc/passwd",
-                                  "product-images/x.png", "other/" + "0" * 48 + ".png"])
+@pytest.mark.parametrize(
+    "key",
+    [
+        "../etc/passwd",
+        "/tmp/file",
+        "product-images/../../etc/passwd",
+        "product-images/x.png",
+        "other/" + "0" * 48 + ".png",
+    ],
+)
 def test_reject_unsafe_storage_keys(tmp_path, key):
     store = LocalMediaStore(tmp_path)
     assert not store.is_managed_key(key)

@@ -2,13 +2,15 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from app.dependencies.services import get_session_service
+from app.dependencies import get_session_service
 
 
 class FakePermissionSessionService:
     def __init__(self, role: str) -> None:
         self.principal = SimpleNamespace(
-            user=SimpleNamespace(id=77, full_name="Permission Test", email="test@example.com", role=role),
+            user=SimpleNamespace(
+                id=77, full_name="Permission Test", email="test@example.com", role=role
+            ),
             session=SimpleNamespace(id=88, user_id=77),
             claims=SimpleNamespace(user_id=77, session_id=88, role=role),
         )
@@ -19,9 +21,12 @@ class FakePermissionSessionService:
 
 
 def test_current_permissions_endpoint_returns_role_permissions_without_cache(
-    app, client,  # type: ignore[no-untyped-def]
+    app,
+    client,  # type: ignore[no-untyped-def]
 ) -> None:
-    app.dependency_overrides[get_session_service] = lambda: FakePermissionSessionService("inventory")
+    app.dependency_overrides[get_session_service] = lambda: FakePermissionSessionService(
+        "inventory"
+    )
     try:
         response = client.get(
             "/api/v1/auth/permissions",

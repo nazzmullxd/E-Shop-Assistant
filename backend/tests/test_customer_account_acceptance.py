@@ -10,22 +10,22 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
-from fastapi import Depends
-from sqlalchemy import event
-
-from app.dependencies.services import get_customer_email_change_service, get_rate_limit_service
-from app.repositories.identity import UserRepository
-from app.services.customer_profile import CustomerEmailChangeService
-
 import pytest
+from fastapi import Depends
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from app.db.unit_of_work import SqlAlchemyUnitOfWork
-from app.dependencies.services import get_unit_of_work
+from app.dependencies import (
+    get_customer_email_change_service,
+    get_rate_limit_service,
+    get_unit_of_work,
+)
+from app.repositories.identity import UserRepository
 from app.security.tokens import TokenService
+from app.services.customer_profile import CustomerEmailChangeService
 
 SCHEMA = """
 CREATE TABLE users (
@@ -83,8 +83,12 @@ CREATE TABLE audit_logs (
 """
 
 ADDRESS = {
-    "label": "Home", "recipient_name": "Amina Rahman", "phone": "+8801700000000",
-    "address_line1": "42 Main Road", "area": "Dhanmondi", "city": "Dhaka",
+    "label": "Home",
+    "recipient_name": "Amina Rahman",
+    "phone": "+8801700000000",
+    "address_line1": "42 Main Road",
+    "area": "Dhanmondi",
+    "city": "Dhaka",
     "postal_code": "1209",
 }
 
@@ -94,11 +98,15 @@ def stack(app, test_settings):
     """Provide actual signed tokens and sessions, without replacing the auth dependency."""
     engine = create_engine(
         "sqlite+pysqlite:///:memory:",
-        connect_args={"check_same_thread": False}, poolclass=StaticPool,
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
     )
+
     @event.listens_for(engine, "connect")
     def add_sqlite_btrim(dbapi_connection, _):
-        dbapi_connection.create_function("btrim", 1, lambda val: val.strip() if val is not None else None)
+        dbapi_connection.create_function(
+            "btrim", 1, lambda val: val.strip() if val is not None else None
+        )
 
     now = datetime.now(UTC)
     expiration = (now + timedelta(days=1)).isoformat(sep=" ")
@@ -115,7 +123,15 @@ def stack(app, test_settings):
             connection.exec_driver_sql(
                 "INSERT INTO users (id, full_name, email, password_hash, role, is_active, "
                 "created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)",
-                (user_id, name, f"user{user_id}@example.com", "never-return-this-hash", role, stamp, stamp),
+                (
+                    user_id,
+                    name,
+                    f"user{user_id}@example.com",
+                    "never-return-this-hash",
+                    role,
+                    stamp,
+                    stamp,
+                ),
             )
             connection.exec_driver_sql(
                 "INSERT INTO user_sessions (id, user_id, refresh_token_hash, expires_at, "
@@ -126,16 +142,21 @@ def stack(app, test_settings):
             "INSERT INTO customer_addresses (id, user_id, label, recipient_name, phone, "
             "address_line1, area, city, postal_code, is_default, created_at, updated_at) "
             "VALUES (900, 202, 'Foreign', 'Bashir', '+8801700000001', "
-            "'Unshared Street', 'Dhanmondi', 'Dhaka', '1209', 1, ?, ?)", (stamp, stamp),
+            "'Unshared Street', 'Dhanmondi', 'Dhaka', '1209', 1, ?, ?)",
+            (stamp, stamp),
         )
         connection.exec_driver_sql(
             "INSERT INTO delivery_zones (id, name, code, is_active, created_at, updated_at) "
-            "VALUES (7, 'Dhaka Core', 'DHK-CORE', 1, ?, ?)", (stamp, stamp),
+            "VALUES (7, 'Dhaka Core', 'DHK-CORE', 1, ?, ?)",
+            (stamp, stamp),
         )
         connection.exec_driver_sql(
-            "INSERT INTO delivery_zone_coverages "
-            "(id, delivery_zone_id, city_key, area_key, postal_code_key, is_active, created_at, updated_at) "
-            "VALUES (11, 7, 'dhaka', 'dhanmondi', '1209', 1, ?, ?)", (stamp, stamp),
+            (
+                "INSERT INTO delivery_zone_coverages (id, delivery_zone_id, city_key, "
+                "area_key, postal_code_key, is_active, created_at, updated_at) VALUES "
+                "(11, 7, 'dhaka', 'dhanmondi', '1209', 1, ?, ?)"
+            ),
+            (stamp, stamp),
         )
 
     def override_uow():
@@ -146,7 +167,8 @@ def stack(app, test_settings):
     tokens = TokenService(test_settings)
     headers = {
         user_id: {
-            "Authorization": "Bearer " + tokens.issue_access_token(
+            "Authorization": "Bearer "
+            + tokens.issue_access_token(
                 user_id=user_id,
                 role="manager" if user_id == 303 else "customer",
                 session_id=user_id + 400,
@@ -191,7 +213,9 @@ def test_real_signed_session_profile_address_lifecycle_and_coverage(stack):
     assert first.headers["location"].endswith(f"/{first_id}")
     assert_private(first)
 
-    second = request(client, a, "POST", "/customers/me/addresses", json={**ADDRESS, "label": "Office"})
+    second = request(
+        client, a, "POST", "/customers/me/addresses", json={**ADDRESS, "label": "Office"}
+    )
     assert second.status_code == 201, second.text
     second_id = second.json()["data"]["id"]
     assert second.json()["data"]["is_default"] is False
@@ -210,9 +234,17 @@ def test_real_signed_session_profile_address_lifecycle_and_coverage(stack):
     assert_private(address_list)
     assert 900 not in [row["id"] for row in address_list.json()["data"]]
 
-    draft = request(client, a, "POST", "/customers/me/addresses/serviceability", json={
-        "city": " DHAKA ", "area": "Dhanmondi", "postal_code": "1209",
-    })
+    draft = request(
+        client,
+        a,
+        "POST",
+        "/customers/me/addresses/serviceability",
+        json={
+            "city": " DHAKA ",
+            "area": "Dhanmondi",
+            "postal_code": "1209",
+        },
+    )
     assert draft.status_code == 200, draft.text
     assert draft.json()["data"]["delivery_zone"]["code"] == "DHK-CORE"
     saved = request(client, a, "GET", f"/customers/me/addresses/{first_id}/serviceability")
@@ -235,31 +267,52 @@ def test_real_signed_session_profile_address_lifecycle_and_coverage(stack):
     assert request(client, b, "GET", f"/customers/me/addresses/{first_id}").status_code == 404
 
     with engine.connect() as connection:
-        audits = connection.execute(
-            text("SELECT action FROM audit_logs WHERE actor_user_id = 101 ORDER BY id")
-        ).scalars().all()
+        audits = (
+            connection.execute(
+                text("SELECT action FROM audit_logs WHERE actor_user_id = 101 ORDER BY id")
+            )
+            .scalars()
+            .all()
+        )
         assert audits.count("customer.address.default_selected") == 1
         assert "customer.profile.updated" in audits
         assert "customer.address.deleted" in audits
-        assert connection.scalar(text("SELECT COUNT(*) FROM customer_addresses WHERE user_id=202")) == 1
-        assert connection.scalar(text("SELECT COUNT(*) FROM customer_addresses WHERE user_id=101 AND is_default=1")) == 1
+        assert (
+            connection.scalar(text("SELECT COUNT(*) FROM customer_addresses WHERE user_id=202"))
+            == 1
+        )
+        assert (
+            connection.scalar(
+                text("SELECT COUNT(*) FROM customer_addresses WHERE user_id=101 AND is_default=1")
+            )
+            == 1
+        )
 
 
-@pytest.mark.parametrize("method,path,json_body", [
-    ("GET", "/customers/me", None),
-    ("PATCH", "/customers/me", {"full_name": "Intruder"}),
-    ("POST", "/customers/me/email-change", {"new_email": "another@example.com", "current_password": "dummy"}),
-    ("POST", "/customers/me/email-change/verify", {"token": "x" * 64}),
-    ("GET", "/customers/me/addresses", None),
-    ("GET", "/customers/me/addresses/900", None),
-    ("POST", "/customers/me/addresses", ADDRESS),
-    ("PATCH", "/customers/me/addresses/900", {"label": "Changed"}),
-    ("DELETE", "/customers/me/addresses/900", None),
-    ("PUT", "/customers/me/addresses/900/default", None),
-    ("POST", "/customers/me/addresses/serviceability", {"city": "Dhaka"}),
-    ("GET", "/customers/me/addresses/900/serviceability", None),
-])
-def test_real_jwt_role_barrier_and_absent_auth_on_all_customer_routes(stack, method, path, json_body):
+@pytest.mark.parametrize(
+    "method,path,json_body",
+    [
+        ("GET", "/customers/me", None),
+        ("PATCH", "/customers/me", {"full_name": "Intruder"}),
+        (
+            "POST",
+            "/customers/me/email-change",
+            {"new_email": "another@example.com", "current_password": "dummy"},
+        ),
+        ("POST", "/customers/me/email-change/verify", {"token": "x" * 64}),
+        ("GET", "/customers/me/addresses", None),
+        ("GET", "/customers/me/addresses/900", None),
+        ("POST", "/customers/me/addresses", ADDRESS),
+        ("PATCH", "/customers/me/addresses/900", {"label": "Changed"}),
+        ("DELETE", "/customers/me/addresses/900", None),
+        ("PUT", "/customers/me/addresses/900/default", None),
+        ("POST", "/customers/me/addresses/serviceability", {"city": "Dhaka"}),
+        ("GET", "/customers/me/addresses/900/serviceability", None),
+    ],
+)
+def test_real_jwt_role_barrier_and_absent_auth_on_all_customer_routes(
+    stack, method, path, json_body
+):
     client, _, headers = stack
     options = {} if json_body is None else {"json": json_body}
     staff = request(client, headers[303], method, path, **options)
@@ -270,13 +323,16 @@ def test_real_jwt_role_barrier_and_absent_auth_on_all_customer_routes(stack, met
     assert_private(absent)
 
 
-@pytest.mark.parametrize("method,path,json_body", [
-    ("GET", "/customers/me/addresses/900", None),
-    ("PATCH", "/customers/me/addresses/900", {"label": "Stolen"}),
-    ("DELETE", "/customers/me/addresses/900", None),
-    ("PUT", "/customers/me/addresses/900/default", None),
-    ("GET", "/customers/me/addresses/900/serviceability", None),
-])
+@pytest.mark.parametrize(
+    "method,path,json_body",
+    [
+        ("GET", "/customers/me/addresses/900", None),
+        ("PATCH", "/customers/me/addresses/900", {"label": "Stolen"}),
+        ("DELETE", "/customers/me/addresses/900", None),
+        ("PUT", "/customers/me/addresses/900/default", None),
+        ("GET", "/customers/me/addresses/900/serviceability", None),
+    ],
+)
 def test_foreign_address_and_unknown_id_are_indistinguishable(stack, method, path, json_body):
     client, engine, headers = stack
     options = {} if json_body is None else {"json": json_body}
@@ -288,15 +344,25 @@ def test_foreign_address_and_unknown_id_are_indistinguishable(stack, method, pat
     assert_private(foreign)
     assert_private(missing)
     with engine.connect() as connection:
-        assert connection.scalar(text("SELECT label FROM customer_addresses WHERE id=900")) == "Foreign"
+        assert (
+            connection.scalar(text("SELECT label FROM customer_addresses WHERE id=900"))
+            == "Foreign"
+        )
 
 
-@pytest.mark.parametrize("path,method,body", [
-    ("/customers/me", "PATCH", {"role": "manager"}),
-    ("/customers/me/addresses", "POST", {**ADDRESS, "user_id": 202}),
-    ("/customers/me/addresses/serviceability", "POST", {"city": "Dhaka", "delivery_zone_id": 7}),
-    ("/customers/me/addresses/900", "PATCH", {"is_default": True}),
-])
+@pytest.mark.parametrize(
+    "path,method,body",
+    [
+        ("/customers/me", "PATCH", {"role": "manager"}),
+        ("/customers/me/addresses", "POST", {**ADDRESS, "user_id": 202}),
+        (
+            "/customers/me/addresses/serviceability",
+            "POST",
+            {"city": "Dhaka", "delivery_zone_id": 7},
+        ),
+        ("/customers/me/addresses/900", "PATCH", {"is_default": True}),
+    ],
+)
 def test_sensitive_fields_and_cross_customer_targets_rejected_early(stack, path, method, body):
     client, _, headers = stack
     result = request(client, headers[101], method, path, json=body)
@@ -308,7 +374,10 @@ def test_sensitive_fields_and_cross_customer_targets_rejected_early(stack, path,
 def test_revoked_session_and_disabled_customer_cannot_access_account(stack):
     client, engine, headers = stack
     with engine.begin() as connection:
-        connection.exec_driver_sql("UPDATE user_sessions SET revoked_at = ? WHERE id=501", (datetime.now(UTC).isoformat(sep=" "),))
+        connection.exec_driver_sql(
+            "UPDATE user_sessions SET revoked_at = ? WHERE id=501",
+            (datetime.now(UTC).isoformat(sep=" "),),
+        )
     assert request(client, headers[101], "GET", "/customers/me").status_code == 401
     with engine.begin() as connection:
         connection.exec_driver_sql("UPDATE user_sessions SET revoked_at = NULL WHERE id=501")
@@ -321,7 +390,9 @@ def test_revoked_session_and_disabled_customer_cannot_access_account(stack):
 def test_rollback_is_atomic_when_address_audit_write_fails(stack):
     client, engine, headers = stack
     first = request(client, headers[101], "POST", "/customers/me/addresses", json=ADDRESS)
-    second = request(client, headers[101], "POST", "/customers/me/addresses", json={**ADDRESS, "label": "Work"})
+    second = request(
+        client, headers[101], "POST", "/customers/me/addresses", json={**ADDRESS, "label": "Work"}
+    )
     assert first.status_code == second.status_code == 201
     first_id, second_id = first.json()["data"]["id"], second.json()["data"]["id"]
     with engine.begin() as connection:
@@ -334,8 +405,18 @@ def test_rollback_is_atomic_when_address_audit_write_fails(stack):
     assert rejected.status_code == 409
     assert "sensitive internal trigger error" not in rejected.text
     assert_private(rejected)
-    assert request(client, headers[101], "GET", f"/customers/me/addresses/{first_id}").json()["data"]["is_default"] is True
-    assert request(client, headers[101], "GET", f"/customers/me/addresses/{second_id}").json()["data"]["is_default"] is False
+    assert (
+        request(client, headers[101], "GET", f"/customers/me/addresses/{first_id}").json()["data"][
+            "is_default"
+        ]
+        is True
+    )
+    assert (
+        request(client, headers[101], "GET", f"/customers/me/addresses/{second_id}").json()["data"][
+            "is_default"
+        ]
+        is False
+    )
     with engine.begin() as connection:
         connection.exec_driver_sql("DROP TRIGGER fail_select_audit")
         connection.exec_driver_sql(
@@ -346,9 +427,17 @@ def test_rollback_is_atomic_when_address_audit_write_fails(stack):
     not_deleted = request(client, headers[101], "DELETE", f"/customers/me/addresses/{first_id}")
     assert not_deleted.status_code == 409
     assert_private(not_deleted)
-    assert request(client, headers[101], "GET", f"/customers/me/addresses/{first_id}").status_code == 200
+    assert (
+        request(client, headers[101], "GET", f"/customers/me/addresses/{first_id}").status_code
+        == 200
+    )
     with engine.connect() as connection:
-        assert connection.scalar(text("SELECT COUNT(*) FROM customer_addresses WHERE user_id=101 AND is_default=1")) == 1
+        assert (
+            connection.scalar(
+                text("SELECT COUNT(*) FROM customer_addresses WHERE user_id=101 AND is_default=1")
+            )
+            == 1
+        )
 
 
 def test_cross_user_profile_query_does_not_resolve_caller_supplied_id(stack):
@@ -393,21 +482,24 @@ class _NoopRateLimiter:
 
 
 def test_email_change_one_time_verification_session_revocation_and_owner_guard(stack, monkeypatch):
-    """Run the real email-change service/ORM with isolated stubs for PG advisory, outbox and rate limiting."""
+    """Run real email-change persistence with isolated advisory-lock, outbox and limiter stubs."""
     client, engine, headers = stack
     outbox = _CapturedOutbox()
     monkeypatch.setattr(UserRepository, "lock_email_address", lambda self, email: None)
     # SQLite discards tzinfo on ORM DATETIME round trips; PostgreSQL TIMESTAMPTZ
     # does not. Normalize the test clock only for the SQLite-backed email flow.
     monkeypatch.setattr(
-        CustomerEmailChangeService, "_aware_now",
+        CustomerEmailChangeService,
+        "_aware_now",
         staticmethod(lambda value: datetime.now(UTC).replace(tzinfo=None)),
     )
 
     # SQL-backed service, but intentionally bypass PG-only advisory locks and SMTP transport.
     def email_service(uow=Depends(get_unit_of_work)):
         return CustomerEmailChangeService(
-            uow=uow, passwords=_PasswordVerifier(), email_outbox=outbox,
+            uow=uow,
+            passwords=_PasswordVerifier(),
+            email_outbox=outbox,
             token_ttl=timedelta(minutes=30),
         )
 
@@ -417,20 +509,37 @@ def test_email_change_one_time_verification_session_revocation_and_owner_guard(s
     expiry = (datetime.now(UTC) + timedelta(days=1)).isoformat(sep=" ")
     with engine.begin() as connection:
         connection.exec_driver_sql(
-            "INSERT INTO user_sessions (id,user_id,refresh_token_hash,expires_at,last_used_at,created_at) "
-            "VALUES (601,101,?, ?, ?, ?)", ("f" * 64, expiry, stamp, stamp),
+            (
+                "INSERT INTO user_sessions (id,user_id,refresh_token_hash,expires_at,"
+                "last_used_at,created_at) VALUES (601,101,?, ?, ?, ?)"
+            ),
+            ("f" * 64, expiry, stamp, stamp),
         )
 
-    bad_password = request(client, headers[101], "POST", "/customers/me/email-change", json={
-        "new_email": "new-101@example.com", "current_password": "wrong-password",
-    })
+    bad_password = request(
+        client,
+        headers[101],
+        "POST",
+        "/customers/me/email-change",
+        json={
+            "new_email": "new-101@example.com",
+            "current_password": "wrong-password",
+        },
+    )
     assert bad_password.status_code == 401, bad_password.text
     assert outbox.queued == []
     assert bad_password.headers["cache-control"] == "private, no-store"
 
-    accepted = request(client, headers[101], "POST", "/customers/me/email-change", json={
-        "new_email": "New-101@example.com", "current_password": "correct-password",
-    })
+    accepted = request(
+        client,
+        headers[101],
+        "POST",
+        "/customers/me/email-change",
+        json={
+            "new_email": "New-101@example.com",
+            "current_password": "correct-password",
+        },
+    )
     assert accepted.status_code == 202, accepted.text
     assert accepted.headers["cache-control"] == "no-store"
     assert len(outbox.queued) == 1
@@ -439,15 +548,26 @@ def test_email_change_one_time_verification_session_revocation_and_owner_guard(s
     assert len(raw_token) >= 32
     assert raw_token not in accepted.text
     with engine.connect() as connection:
-        assert connection.scalar(text("SELECT email FROM users WHERE id=101")) == "user101@example.com"
-        token_hash = connection.scalar(text("SELECT token_hash FROM customer_email_change_requests WHERE user_id=101"))
+        assert (
+            connection.scalar(text("SELECT email FROM users WHERE id=101")) == "user101@example.com"
+        )
+        token_hash = connection.scalar(
+            text("SELECT token_hash FROM customer_email_change_requests WHERE user_id=101")
+        )
         assert token_hash != raw_token and len(token_hash) == 64
 
-    other_customer = request(client, headers[202], "POST", "/customers/me/email-change/verify", json={"token": raw_token})
-    assert other_customer.status_code == 400 and other_customer.headers["cache-control"] == "private, no-store"
+    other_customer = request(
+        client, headers[202], "POST", "/customers/me/email-change/verify", json={"token": raw_token}
+    )
+    assert (
+        other_customer.status_code == 400
+        and other_customer.headers["cache-control"] == "private, no-store"
+    )
     assert "new-101@example.com" not in other_customer.text
 
-    completed = request(client, headers[101], "POST", "/customers/me/email-change/verify", json={"token": raw_token})
+    completed = request(
+        client, headers[101], "POST", "/customers/me/email-change/verify", json={"token": raw_token}
+    )
     assert completed.status_code == 200, completed.text
     assert completed.headers["cache-control"] == "no-store"
     assert completed.json()["data"]["profile"]["email"] == "new-101@example.com"
@@ -456,11 +576,25 @@ def test_email_change_one_time_verification_session_revocation_and_owner_guard(s
     assert outbox.queued[1]["template"] == "customer_email_changed"
     assert outbox.queued[1]["token"] is None
     with engine.connect() as connection:
-        assert connection.scalar(text("SELECT revoked_at FROM user_sessions WHERE id=601")) is not None
+        assert (
+            connection.scalar(text("SELECT revoked_at FROM user_sessions WHERE id=601")) is not None
+        )
         assert connection.scalar(text("SELECT revoked_at FROM user_sessions WHERE id=501")) is None
-        assert connection.scalar(text("SELECT consumed_at FROM customer_email_change_requests WHERE user_id=101")) is not None
-        assert connection.scalar(text("SELECT email FROM users WHERE id=202")) == "user202@example.com"
+        assert (
+            connection.scalar(
+                text("SELECT consumed_at FROM customer_email_change_requests WHERE user_id=101")
+            )
+            is not None
+        )
+        assert (
+            connection.scalar(text("SELECT email FROM users WHERE id=202")) == "user202@example.com"
+        )
 
-    reuse = request(client, headers[101], "POST", "/customers/me/email-change/verify", json={"token": raw_token})
+    reuse = request(
+        client, headers[101], "POST", "/customers/me/email-change/verify", json={"token": raw_token}
+    )
     assert reuse.status_code == 400 and raw_token not in reuse.text
-    assert request(client, headers[101], "GET", "/customers/me").json()["data"]["email"] == "new-101@example.com"
+    assert (
+        request(client, headers[101], "GET", "/customers/me").json()["data"]["email"]
+        == "new-101@example.com"
+    )

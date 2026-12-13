@@ -4,13 +4,13 @@ from unittest.mock import create_autospec
 
 import pytest
 
+from app.errors import InvalidPaginationError, ResourceNotFoundError
 from app.models.catalog import Category, Product
 from app.models.commerce import Order
 from app.repositories.catalog import CategoryRepository, ProductRepository
 from app.repositories.orders import OrderRepository
 from app.services.catalog import CatalogService
 from app.services.order_management import CustomerOrderService
-from app.services.errors import InvalidPaginationError, ResourceNotFoundError
 
 
 def test_catalog_service_returns_active_product() -> None:
@@ -123,7 +123,7 @@ def test_catalog_service_rejects_unknown_category_filter() -> None:
 def test_catalog_service_rejects_inverted_price_range() -> None:
     from decimal import Decimal
 
-    from app.services.errors import InvalidCatalogFilterError
+    from app.errors import InvalidCatalogFilterError
 
     products = create_autospec(ProductRepository, instance=True)
     categories = create_autospec(CategoryRepository, instance=True)

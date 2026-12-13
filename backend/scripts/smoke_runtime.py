@@ -1,4 +1,5 @@
 """Start a real loopback ASGI server and exercise database-free HTTP endpoints."""
+
 from __future__ import annotations
 
 import json
@@ -29,9 +30,12 @@ def smoke() -> dict[str, int]:
                 if not worker.is_alive() or time.monotonic() >= deadline:
                     raise RuntimeError("Loopback API startup failed or timed out.")
                 time.sleep(0.05)
+
             def request(path: str, *, method: str = "GET", headers: dict | None = None):
                 try:
-                    response = urlopen(Request(origin + path, method=method, headers=headers or {}), timeout=5)
+                    response = urlopen(
+                        Request(origin + path, method=method, headers=headers or {}), timeout=5
+                    )
                 except HTTPError as exc:
                     response = exc
                 with response:
@@ -40,8 +44,14 @@ def smoke() -> dict[str, int]:
             status, _, body = request("/")
             if status != 200 or json.loads(body).get("status") != "running":
                 raise RuntimeError("Service root check failed.")
-            live, headers, body = request(prefix + "/health/live", headers={"X-Request-ID": "s09-runtime-smoke"})
-            if live != 200 or json.loads(body).get("status") != "ok" or headers.get("X-Request-ID") != "s09-runtime-smoke":
+            live, headers, body = request(
+                prefix + "/health/live", headers={"X-Request-ID": "s09-runtime-smoke"}
+            )
+            if (
+                live != 200
+                or json.loads(body).get("status") != "ok"
+                or headers.get("X-Request-ID") != "s09-runtime-smoke"
+            ):
                 raise RuntimeError("Liveness or request ID check failed.")
             missing, _, body = request(prefix + "/__s09_missing_route__")
             if missing != 404 or not json.loads(body).get("error", {}).get("request_id"):

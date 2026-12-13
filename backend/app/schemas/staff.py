@@ -78,7 +78,7 @@ class StaffInvitationAcceptRequest(BaseModel):
         return value
 
     @model_validator(mode="after")
-    def passwords_must_match(self) -> "StaffInvitationAcceptRequest":
+    def passwords_must_match(self) -> StaffInvitationAcceptRequest:
         if self.new_password != self.confirm_password:
             raise ValueError("Password confirmation does not match.")
         return self

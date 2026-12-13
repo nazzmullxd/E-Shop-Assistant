@@ -6,10 +6,10 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.errors import PermissionDeniedError, ResourceNotFoundError
 from app.schemas.delivery import CustomerAddressServiceabilityCheckRequest
 from app.services.customer_addresses import CustomerAddressService
 from app.services.delivery_serviceability import ServiceabilityResult
-from app.services.errors import PermissionDeniedError, ResourceNotFoundError
 
 
 def principal(user_id=17, role="customer"):
@@ -48,12 +48,16 @@ class Resolver:
 
 def build(active=True):
     users, addresses, resolver = Users(active), Addresses(), Resolver()
-    service = CustomerAddressService(users=users, addresses=addresses, serviceability=resolver)
+    service = CustomerAddressService(
+        uow=SimpleNamespace(users=users, customer_addresses=addresses), serviceability=resolver
+    )
     return service, users, addresses, resolver
 
 
 def draft():
-    return CustomerAddressServiceabilityCheckRequest(city="Dhaka", area="Uttara", postal_code="1230")
+    return CustomerAddressServiceabilityCheckRequest(
+        city="Dhaka", area="Uttara", postal_code="1230"
+    )
 
 
 def test_draft_uses_active_customer_but_never_writes_or_leaks_ownership():

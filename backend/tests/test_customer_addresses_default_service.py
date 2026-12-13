@@ -5,12 +5,12 @@ from __future__ import annotations
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
+from app.errors import PermissionDeniedError, ResourceNotFoundError
 from app.services.customer_addresses import CustomerAddressService
-from app.services.errors import PermissionDeniedError, ResourceNotFoundError
-
 
 NOW = datetime(2026, 11, 18, 10, tzinfo=UTC)
 
@@ -21,10 +21,15 @@ def principal(user_id=17, role="customer"):
 
 def row(id, user_id=17, *, default=False, created_at=None):
     return SimpleNamespace(
-        id=id, user_id=user_id, is_default=default,
-        created_at=created_at or NOW, updated_at=NOW,
-        recipient_name="Private Name", phone="+8801700000000",
-        address_line1="Private Street", city="Dhaka",
+        id=id,
+        user_id=user_id,
+        is_default=default,
+        created_at=created_at or NOW,
+        updated_at=NOW,
+        recipient_name="Private Name",
+        phone="+8801700000000",
+        address_line1="Private Street",
+        city="Dhaka",
     )
 
 
@@ -109,7 +114,9 @@ def setup(*rows):
     users = FakeUsers(trace)
     addresses = FakeAddresses(trace, list(rows))
     uow = FakeUow(trace, addresses)
-    service = CustomerAddressService(addresses=addresses, users=users, uow=uow)
+    uow.users = users
+    uow.customer_addresses = addresses
+    service = CustomerAddressService(uow=uow, serviceability=Mock())
     return service, users, addresses, uow, trace
 
 
@@ -145,10 +152,15 @@ def test_delete_default_promotes_newest_remaining_with_id_tie_break():
     service.delete_own_address(principal=principal(), address_id=41)
     assert [r.id for r in addresses.rows if r.user_id == 17 and r.is_default] == [43]
     assert 41 not in [r.id for r in addresses.rows]
-    assert trace.index(("delete", 41)) < trace.index(("flush",)) < trace.index(("audit", "customer.address.deleted"))
+    assert (
+        trace.index(("delete", 41))
+        < trace.index(("flush",))
+        < trace.index(("audit", "customer.address.deleted"))
+    )
     assert trace[0] == ("lock_user", 17)
     assert uow.audit_logs.events[0].after_data == {
-        "was_default": True, "replacement_address_id": 43,
+        "was_default": True,
+        "replacement_address_id": 43,
     }
     assert_single_default(addresses)
     assert_single_default(addresses, 25)
@@ -169,10 +181,12 @@ def test_set_default_clears_previous_one_and_updates_timestamp():
     )
     selected = service.select_own_default_address(principal=principal(), address_id=42)
     assert selected.id == 42 and selected.is_default is True
-    assert [(r.id, r.is_default) for r in addresses.rows] == [
-        (41, False), (42, True), (81, True)
-    ]
-    assert trace.index(("clear_default", 17)) < trace.index(("flush",)) < trace.index(("audit", "customer.address.default_selected"))
+    assert [(r.id, r.is_default) for r in addresses.rows] == [(41, False), (42, True), (81, True)]
+    assert (
+        trace.index(("clear_default", 17))
+        < trace.index(("flush",))
+        < trace.index(("audit", "customer.address.default_selected"))
+    )
     assert uow.commits == 1
     assert uow.audit_logs.events[0].action == "customer.address.default_selected"
     assert uow.audit_logs.events[0].after_data == {"selected_as_default": True}
@@ -194,7 +208,9 @@ def test_set_already_default_is_idempotent_and_not_audited():
 @pytest.mark.parametrize("action", ["delete", "default"])
 def test_unknown_and_foreign_owned_addresses_are_indistinguishable(action):
     service, _, addresses, uow, _ = setup(row(41, user_id=55, default=True))
-    method = service.delete_own_address if action == "delete" else service.select_own_default_address
+    method = (
+        service.delete_own_address if action == "delete" else service.select_own_default_address
+    )
     for address_id in [41, 100500]:
         with pytest.raises(ResourceNotFoundError) as error:
             method(principal=principal(), address_id=address_id)
@@ -208,7 +224,9 @@ def test_unknown_and_foreign_owned_addresses_are_indistinguishable(action):
 @pytest.mark.parametrize("action", ["delete", "default"])
 def test_staff_roles_denied_before_database_access(role, action):
     service, _, _, uow, trace = setup(row(41, default=True))
-    method = service.delete_own_address if action == "delete" else service.select_own_default_address
+    method = (
+        service.delete_own_address if action == "delete" else service.select_own_default_address
+    )
     with pytest.raises(PermissionDeniedError):
         method(principal=principal(role=role), address_id=41)
     assert trace == []
@@ -219,7 +237,9 @@ def test_staff_roles_denied_before_database_access(role, action):
 def test_inactive_customer_denied_before_address_access(action):
     service, users, addresses, uow, trace = setup(row(41, default=True))
     users.active = False
-    method = service.delete_own_address if action == "delete" else service.select_own_default_address
+    method = (
+        service.delete_own_address if action == "delete" else service.select_own_default_address
+    )
     with pytest.raises(ResourceNotFoundError):
         method(principal=principal(), address_id=41)
     assert trace == [("lock_user", 17), ("rollback",)]
@@ -230,7 +250,9 @@ def test_inactive_customer_denied_before_address_access(action):
 def test_commit_failure_rolls_back_address_and_audit(action):
     service, _, addresses, uow, _ = setup(row(41, default=True), row(42))
     uow.fail_on_commit = True
-    method = service.delete_own_address if action == "delete" else service.select_own_default_address
+    method = (
+        service.delete_own_address if action == "delete" else service.select_own_default_address
+    )
     target = 41 if action == "delete" else 42
     with pytest.raises(RuntimeError, match="simulated commit failure"):
         method(principal=principal(), address_id=target)
@@ -243,7 +265,9 @@ def test_commit_failure_rolls_back_address_and_audit(action):
 def test_flush_failure_rolls_back_address_and_audit(action):
     service, _, addresses, uow, _ = setup(row(41, default=True), row(42))
     uow.fail_on_flush = True
-    method = service.delete_own_address if action == "delete" else service.select_own_default_address
+    method = (
+        service.delete_own_address if action == "delete" else service.select_own_default_address
+    )
     target = 41 if action == "delete" else 42
     with pytest.raises(RuntimeError, match="simulated database flush failure"):
         method(principal=principal(), address_id=target)

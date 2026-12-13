@@ -1,2 +1,4 @@
-import {AuthEvents} from '@/components/manager/auth-events';
-export default function Page() {return <AuthEvents/>;}
+import { AuthEvents } from '@/features/staff/auth-events';
+export default function Page() {
+  return <AuthEvents />;
+}

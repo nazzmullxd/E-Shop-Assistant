@@ -1,4 +1,5 @@
 """HTTP integration of media routes using stubbed DB service and real image parsing."""
+
 from __future__ import annotations
 
 import io
@@ -9,9 +10,12 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app.dependencies.authentication import get_current_principal
-from app.dependencies.services import get_product_image_administration_service, get_session_service
-from app.services.errors import ResourceNotFoundError
+from app.dependencies import (
+    get_current_principal,
+    get_product_image_administration_service,
+    get_session_service,
+)
+from app.errors import ResourceNotFoundError
 
 NOW = datetime(2026, 11, 18, tzinfo=UTC)
 ROOT = "/api/v1/admin/catalog/products/7/images"
@@ -25,8 +29,15 @@ def png():
 
 
 def entity(image_id=12):
-    return SimpleNamespace(id=image_id, product_id=7, storage_key="opaque-media-object",
-                           alt_text="Rice", sort_order=0, is_primary=True, created_at=NOW)
+    return SimpleNamespace(
+        id=image_id,
+        product_id=7,
+        storage_key="opaque-media-object",
+        alt_text="Rice",
+        sort_order=0,
+        is_primary=True,
+        created_at=NOW,
+    )
 
 
 class ServiceStub:
@@ -95,8 +106,11 @@ def test_image_upload_patch_delete(app, role):
     auth(app, svc, role)
     try:
         with TestClient(app) as client:
-            created = client.post(ROOT, files={"file": ("image.png", png(), "image/png")},
-                                  data={"alt_text": "Fresh rice", "sort_order": "4", "is_primary": "true"})
+            created = client.post(
+                ROOT,
+                files={"file": ("image.png", png(), "image/png")},
+                data={"alt_text": "Fresh rice", "sort_order": "4", "is_primary": "true"},
+            )
             patched = client.patch(ROOT + "/12", json={"alt_text": None, "sort_order": 2})
             deleted = client.delete(ROOT + "/12")
         assert [created.status_code, patched.status_code, deleted.status_code] == [201, 200, 204]
@@ -106,7 +120,10 @@ def test_image_upload_patch_delete(app, role):
         assert upload["image"].content != png() or upload["image"].content_type == "image/png"
         assert upload["alt_text"] == "Fresh rice" and upload["sort_order"] == 4
         assert upload["is_primary"] is True
-        assert svc.calls[1][1]["payload"].model_dump(exclude_unset=True) == {"alt_text": None, "sort_order": 2}
+        assert svc.calls[1][1]["payload"].model_dump(exclude_unset=True) == {
+            "alt_text": None,
+            "sort_order": 2,
+        }
         assert deleted.content == b""
     finally:
         app.dependency_overrides.clear()
@@ -150,12 +167,15 @@ def test_missing_auth_returns_private_401(app):
         app.dependency_overrides.clear()
 
 
-@pytest.mark.parametrize("data,mime,filename", [
-    (b"<script>alert(1)</script>", "image/png", "image.png"),
-    (png(), "image/jpeg", "image.jpg"),
-    (png(), "image/png", "wrong.webp"),
-    (b"", "image/png", "empty.png"),
-])
+@pytest.mark.parametrize(
+    "data,mime,filename",
+    [
+        (b"<script>alert(1)</script>", "image/png", "image.png"),
+        (png(), "image/jpeg", "image.jpg"),
+        (png(), "image/png", "wrong.webp"),
+        (b"", "image/png", "empty.png"),
+    ],
+)
 def test_bad_content_does_not_reach_service(app, data, mime, filename):
     svc = ServiceStub()
     auth(app, svc)
@@ -168,15 +188,18 @@ def test_bad_content_does_not_reach_service(app, data, mime, filename):
         app.dependency_overrides.clear()
 
 
-@pytest.mark.parametrize("path,method,payload", [
-    (ROOT + "/12", "patch", {"storage_key": "../../etc/passwd"}),
-    (ROOT + "/12", "patch", {"file_path": "/tmp/out"}),
-    (ROOT + "/12", "patch", {"is_primary": None}),
-    (ROOT + "/12", "patch", {"sort_order": None}),
-    (ROOT + "/12", "patch", {"alt_text": "A" * 256}),
-    (ROOT + "/12", "patch", {}),
-    (ROOT + "/0", "patch", {"sort_order": 3}),
-])
+@pytest.mark.parametrize(
+    "path,method,payload",
+    [
+        (ROOT + "/12", "patch", {"storage_key": "../../etc/passwd"}),
+        (ROOT + "/12", "patch", {"file_path": "/tmp/out"}),
+        (ROOT + "/12", "patch", {"is_primary": None}),
+        (ROOT + "/12", "patch", {"sort_order": None}),
+        (ROOT + "/12", "patch", {"alt_text": "A" * 256}),
+        (ROOT + "/12", "patch", {}),
+        (ROOT + "/0", "patch", {"sort_order": 3}),
+    ],
+)
 def test_invalid_patch_is_rejected(app, path, method, payload):
     svc = ServiceStub()
     auth(app, svc)
@@ -195,8 +218,11 @@ def test_client_storage_key_cannot_be_supplied_by_upload(app):
     auth(app, svc)
     try:
         with TestClient(app) as client:
-            response = client.post(ROOT, files={"file": ("a.png", png(), "image/png")},
-                                   data={"storage_key": "../outside"})
+            response = client.post(
+                ROOT,
+                files={"file": ("a.png", png(), "image/png")},
+                data={"storage_key": "../outside"},
+            )
         assert response.status_code == 422 and svc.calls == []
     finally:
         app.dependency_overrides.clear()
@@ -207,8 +233,12 @@ def test_invalid_upload_ids_rejected(app):
     auth(app, svc)
     try:
         with TestClient(app) as client:
-            assert client.post(ROOT.replace("/7/", "/0/"),
-                               files={"file": ("x.png", png(), "image/png")}).status_code == 422
+            assert (
+                client.post(
+                    ROOT.replace("/7/", "/0/"), files={"file": ("x.png", png(), "image/png")}
+                ).status_code
+                == 422
+            )
             assert client.delete(ROOT + "/0").status_code == 422
         assert svc.calls == []
     finally:

@@ -52,8 +52,12 @@ class PasswordHasherProtocol(Protocol):
 
 def default_password_hasher() -> PasswordHasher:
     return PasswordHasher(
-        time_cost=3, memory_cost=65_536, parallelism=4,
-        hash_len=32, salt_len=16, type=Type.ID,
+        time_cost=3,
+        memory_cost=65_536,
+        parallelism=4,
+        hash_len=32,
+        salt_len=16,
+        type=Type.ID,
     )
 
 
@@ -78,9 +82,7 @@ class PasswordManager:
                 f"Password must contain at least {MIN_PASSWORD_LENGTH} characters."
             )
         if len(password) > MAX_PASSWORD_LENGTH:
-            raise PasswordPolicyError(
-                f"Password must not exceed {MAX_PASSWORD_LENGTH} characters."
-            )
+            raise PasswordPolicyError(f"Password must not exceed {MAX_PASSWORD_LENGTH} characters.")
         if not password.strip():
             raise PasswordPolicyError("Password cannot contain only whitespace.")
         try:
@@ -92,7 +94,11 @@ class PasswordManager:
 
     @staticmethod
     def _validate_login_input(password: str) -> bool:
-        if not isinstance(password, str) or not password or len(password) > MAX_LOGIN_PASSWORD_LENGTH:
+        if (
+            not isinstance(password, str)
+            or not password
+            or len(password) > MAX_LOGIN_PASSWORD_LENGTH
+        ):
             return False
         try:
             return len(password.encode("utf-8")) <= MAX_LOGIN_PASSWORD_LENGTH * 4
@@ -143,17 +149,23 @@ class PasswordManager:
                     return PasswordCheck(verified=False)
                 # PHP emits the $2y$ identifier; bcrypt's Python package uses
                 # the equivalent $2b$ identifier for the same hash format.
-                normalized_hash = "$2b$" + encoded_hash[4:] if encoded_hash.startswith("$2y$") else encoded_hash
+                normalized_hash = (
+                    "$2b$" + encoded_hash[4:] if encoded_hash.startswith("$2y$") else encoded_hash
+                )
                 bcrypt = importlib.import_module("bcrypt")
                 verified = bcrypt.checkpw(password_bytes, normalized_hash.encode("ascii"))
             except (ValueError, TypeError, UnicodeEncodeError):
                 return PasswordCheck(verified=False)
             except ImportError:
-                logger.error("bcrypt dependency is unavailable; legacy PHP bcrypt login is disabled.")
+                logger.error(
+                    "bcrypt dependency is unavailable; legacy PHP bcrypt login is disabled."
+                )
                 return PasswordCheck(verified=False)
             except Exception as exc:  # pragma: no cover - dependency/runtime guard
                 if type(exc).__module__.startswith("bcrypt"):
-                    logger.warning("Legacy bcrypt verification failed safely (%s)", type(exc).__name__)
+                    logger.warning(
+                        "Legacy bcrypt verification failed safely (%s)", type(exc).__name__
+                    )
                     return PasswordCheck(verified=False)
                 raise
             return PasswordCheck(
@@ -164,7 +176,9 @@ class PasswordManager:
         if self.allow_legacy_plaintext:
             verified = hmac.compare_digest(password.encode("utf-8"), encoded_hash.encode("utf-8"))
             if verified:
-                logger.warning("A legacy plaintext credential was upgraded after successful verification.")
+                logger.warning(
+                    "A legacy plaintext credential was upgraded after successful verification."
+                )
                 return PasswordCheck(
                     verified=True,
                     replacement_hash=self._hash_unchecked(password),

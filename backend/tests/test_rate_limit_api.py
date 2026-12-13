@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
-from app.dependencies.services import get_login_service, get_rate_limit_service
-from app.services.errors import RateLimitExceededError
+from app.dependencies import get_login_service, get_rate_limit_service
+from app.errors import RateLimitExceededError
 
 
 class BlockingRateLimiter:

@@ -1,2 +1,4 @@
-import {ProductDetails} from '@/components/manager/product-details';
-export default function ProductDetailPage(){return <ProductDetails/>;}
+import { ProductDetails } from '@/features/catalog/product-details';
+export default function ProductDetailPage() {
+  return <ProductDetails />;
+}

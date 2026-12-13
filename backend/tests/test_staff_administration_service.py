@@ -2,15 +2,16 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
-from app.security.tokens import hash_staff_invitation_token
-from app.services.errors import (
+from app.errors import (
     BusinessConflictError,
     InvalidStaffInvitationError,
     PermissionDeniedError,
 )
+from app.security.tokens import hash_staff_invitation_token
 from app.services.staff_administration import StaffAdministrationService
 
 
@@ -45,7 +46,9 @@ class FakeUserRepository:
         return next((u for u in self.users.values() if (u.email or "").lower() == email), None)
 
     def get_by_username(self, username):
-        return next((u for u in self.users.values() if (u.username or "").lower() == username), None)
+        return next(
+            (u for u in self.users.values() if (u.username or "").lower() == username), None
+        )
 
     def add(self, user):
         user.id = self.next_id
@@ -63,7 +66,11 @@ class FakeUserRepository:
         return sum(1 for u in self.users.values() if u.role == "super_admin")
 
     def list_staff(self, **kwargs):
-        staff = [u for u in self.users.values() if u.role in {"support", "inventory", "manager", "super_admin"}]
+        staff = [
+            u
+            for u in self.users.values()
+            if u.role in {"support", "inventory", "manager", "super_admin"}
+        ]
         role = kwargs.get("role")
         active = kwargs.get("is_active")
         search = kwargs.get("search")
@@ -73,7 +80,13 @@ class FakeUserRepository:
             staff = [u for u in staff if u.is_active is active]
         if search:
             term = search.lower()
-            staff = [u for u in staff if term in u.full_name.lower() or term in (u.email or "").lower() or term in (u.username or "").lower()]
+            staff = [
+                u
+                for u in staff
+                if term in u.full_name.lower()
+                or term in (u.email or "").lower()
+                or term in (u.username or "").lower()
+            ]
         staff.sort(key=lambda u: (u.created_at, u.id), reverse=True)
         total = len(staff)
         offset, limit = kwargs["offset"], kwargs["limit"]
@@ -85,12 +98,26 @@ class FakeCustomerEmailChangeRepository:
         self.pending = []
 
     def get_pending_by_email_for_update(self, *, email):
-        return next((item for item in self.pending if item.requested_email.lower() == email.lower() and item.consumed_at is None and item.revoked_at is None), None)
+        return next(
+            (
+                item
+                for item in self.pending
+                if item.requested_email.lower() == email.lower()
+                and item.consumed_at is None
+                and item.revoked_at is None
+            ),
+            None,
+        )
 
     def revoke_expired_for_email(self, *, email, revoked_at):
         count = 0
         for item in self.pending:
-            if item.requested_email.lower() == email.lower() and item.consumed_at is None and item.revoked_at is None and item.expires_at <= revoked_at:
+            if (
+                item.requested_email.lower() == email.lower()
+                and item.consumed_at is None
+                and item.revoked_at is None
+                and item.expires_at <= revoked_at
+            ):
                 item.revoked_at = revoked_at
                 count += 1
         return count
@@ -198,9 +225,7 @@ def actor():
 def make_service(users):
     uow = FakeUow(users)
     service = StaffAdministrationService(
-        uow=uow,
-        passwords=FakePasswords(),
-        invitation_ttl=timedelta(hours=48),
+        uow=uow, passwords=FakePasswords(), invitation_ttl=timedelta(hours=48), email_outbox=Mock()
     )
     return service, uow
 
@@ -238,14 +263,22 @@ def test_create_staff_creates_inactive_account_and_hashed_one_time_invitation(ac
 
 def test_staff_creation_rejects_duplicate_email_or_username(actor):
     existing = SimpleNamespace(
-        id=2, full_name="Existing", username="stock.operator", email="stock@example.com",
-        role="inventory", is_active=True,
+        id=2,
+        full_name="Existing",
+        username="stock.operator",
+        email="stock@example.com",
+        role="inventory",
+        is_active=True,
     )
     service, uow = make_service([actor, existing])
     with pytest.raises(BusinessConflictError):
         service.create_staff(
-            actor_id=actor.id, full_name="New", username="stock.operator",
-            email="new@example.com", phone=None, role="support",
+            actor_id=actor.id,
+            full_name="New",
+            username="stock.operator",
+            email="new@example.com",
+            phone=None,
+            role="support",
         )
     assert not uow.users.added
     assert uow.rollbacks == 1
@@ -262,31 +295,52 @@ def test_create_staff_rejects_customer_role(actor):
     service, uow = make_service([actor])
     with pytest.raises(BusinessConflictError):
         service.create_staff(
-            actor_id=actor.id, full_name="Customer", username="customer.one",
-            email="customer@example.com", phone=None, role="customer",
+            actor_id=actor.id,
+            full_name="Customer",
+            username="customer.one",
+            email="customer@example.com",
+            phone=None,
+            role="customer",
         )
     assert uow.rollbacks == 0
 
 
 def test_staff_list_filters_and_paginates(actor):
     support = SimpleNamespace(
-        id=2, full_name="Support One", username="support.one", email="support@example.com",
-        role="support", is_active=True, created_at=datetime.now(UTC),
+        id=2,
+        full_name="Support One",
+        username="support.one",
+        email="support@example.com",
+        role="support",
+        is_active=True,
+        created_at=datetime.now(UTC),
     )
     inventory = SimpleNamespace(
-        id=3, full_name="Stock One", username="stock.one", email="stock@example.com",
-        role="inventory", is_active=False, created_at=datetime.now(UTC),
+        id=3,
+        full_name="Stock One",
+        username="stock.one",
+        email="stock@example.com",
+        role="inventory",
+        is_active=False,
+        created_at=datetime.now(UTC),
     )
     service, _ = make_service([actor, support, inventory])
-    result = service.list_staff(actor_id=actor.id, role="inventory", is_active=False, page=1, page_size=10)
+    result = service.list_staff(
+        actor_id=actor.id, role="inventory", is_active=False, page=1, page_size=10
+    )
     assert result.total == 1
     assert result.items == [inventory]
 
 
 def test_staff_role_change_revokes_sessions_and_audits(actor):
     target = SimpleNamespace(
-        id=2, full_name="Support User", username="support.user", email="support@example.com",
-        role="support", is_active=True, updated_at=datetime.now(UTC),
+        id=2,
+        full_name="Support User",
+        username="support.user",
+        email="support@example.com",
+        role="support",
+        is_active=True,
+        updated_at=datetime.now(UTC),
     )
     service, uow = make_service([actor, target])
     result = service.update_staff_role(
@@ -307,8 +361,13 @@ def test_super_admin_cannot_change_own_role(actor):
 
 def test_last_active_super_admin_cannot_be_demoted(actor):
     target = SimpleNamespace(
-        id=2, full_name="Second Root", username="root.two", email="root2@example.com",
-        role="super_admin", is_active=True, updated_at=datetime.now(UTC),
+        id=2,
+        full_name="Second Root",
+        username="root.two",
+        email="root2@example.com",
+        role="super_admin",
+        is_active=True,
+        updated_at=datetime.now(UTC),
     )
     service, uow = make_service([actor, target])
     uow.users.active_super_admin_count_override = 1
@@ -320,8 +379,13 @@ def test_last_active_super_admin_cannot_be_demoted(actor):
 
 def test_last_active_super_admin_cannot_be_deactivated(actor):
     target = SimpleNamespace(
-        id=2, full_name="Second Root", username="root.two", email="root2@example.com",
-        role="super_admin", is_active=True, updated_at=datetime.now(UTC),
+        id=2,
+        full_name="Second Root",
+        username="root.two",
+        email="root2@example.com",
+        role="super_admin",
+        is_active=True,
+        updated_at=datetime.now(UTC),
     )
     service, uow = make_service([actor, target])
     uow.users.active_super_admin_count_override = 1
@@ -340,8 +404,13 @@ def test_super_admin_cannot_deactivate_self(actor):
 
 def test_deactivation_revokes_sessions_and_audits(actor):
     target = SimpleNamespace(
-        id=2, full_name="Manager", username="manager.one", email="manager@example.com",
-        role="manager", is_active=True, updated_at=datetime.now(UTC),
+        id=2,
+        full_name="Manager",
+        username="manager.one",
+        email="manager@example.com",
+        role="manager",
+        is_active=True,
+        updated_at=datetime.now(UTC),
     )
     service, uow = make_service([actor, target])
     service.set_staff_active(actor_id=actor.id, staff_id=target.id, is_active=False)
@@ -353,15 +422,24 @@ def test_deactivation_revokes_sessions_and_audits(actor):
 
 def test_pending_invitation_cannot_be_manually_activated(actor):
     target = SimpleNamespace(
-        id=2, full_name="New Staff", username="new.staff", email="new@example.com",
-        role="support", is_active=False, email_verified_at=None, updated_at=datetime.now(UTC),
+        id=2,
+        full_name="New Staff",
+        username="new.staff",
+        email="new@example.com",
+        role="support",
+        is_active=False,
+        email_verified_at=None,
+        updated_at=datetime.now(UTC),
     )
     service, uow = make_service([actor, target])
     token = "si_" + "a" * 64
     uow.staff_invitations.add(
         SimpleNamespace(
-            user_id=target.id, token_hash=hash_staff_invitation_token(token),
-            expires_at=datetime.now(UTC) + timedelta(hours=1), accepted_at=None, revoked_at=None,
+            user_id=target.id,
+            token_hash=hash_staff_invitation_token(token),
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+            accepted_at=None,
+            revoked_at=None,
         )
     )
     with pytest.raises(BusinessConflictError, match="accept the pending invitation"):
@@ -371,15 +449,24 @@ def test_pending_invitation_cannot_be_manually_activated(actor):
 
 def test_pending_invitation_can_be_cancelled(actor):
     target = SimpleNamespace(
-        id=2, full_name="New Staff", username="new.staff", email="new@example.com",
-        role="support", is_active=False, email_verified_at=None, updated_at=datetime.now(UTC),
+        id=2,
+        full_name="New Staff",
+        username="new.staff",
+        email="new@example.com",
+        role="support",
+        is_active=False,
+        email_verified_at=None,
+        updated_at=datetime.now(UTC),
     )
     service, uow = make_service([actor, target])
     token = "si_" + "b" * 64
     uow.staff_invitations.add(
         SimpleNamespace(
-            user_id=target.id, token_hash=hash_staff_invitation_token(token),
-            expires_at=datetime.now(UTC) + timedelta(hours=1), accepted_at=None, revoked_at=None,
+            user_id=target.id,
+            token_hash=hash_staff_invitation_token(token),
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+            accepted_at=None,
+            revoked_at=None,
         )
     )
     service.set_staff_active(actor_id=actor.id, staff_id=target.id, is_active=False)
@@ -390,8 +477,12 @@ def test_pending_invitation_can_be_cancelled(actor):
 def test_resend_invitation_revokes_old_token_and_creates_new_one(actor):
     service, uow = make_service([actor])
     first = service.create_staff(
-        actor_id=actor.id, full_name="New Staff", username="new.staff",
-        email="new@example.com", phone=None, role="support",
+        actor_id=actor.id,
+        full_name="New Staff",
+        username="new.staff",
+        email="new@example.com",
+        phone=None,
+        role="support",
     )
     second = service.resend_invitation(actor_id=actor.id, staff_id=first.staff.id)
     assert second.invitation_token != first.invitation_token
@@ -403,8 +494,12 @@ def test_resend_invitation_revokes_old_token_and_creates_new_one(actor):
 def test_accept_invitation_activates_staff_and_sets_password(actor):
     service, uow = make_service([actor])
     created = service.create_staff(
-        actor_id=actor.id, full_name="New Staff", username="new.staff",
-        email="new@example.com", phone=None, role="inventory",
+        actor_id=actor.id,
+        full_name="New Staff",
+        username="new.staff",
+        email="new@example.com",
+        phone=None,
+        role="inventory",
     )
     staff = created.staff
     accepted = service.accept_invitation(
@@ -424,23 +519,37 @@ def test_accept_invitation_activates_staff_and_sets_password(actor):
 def test_staff_invitation_is_one_time(actor):
     service, _ = make_service([actor])
     created = service.create_staff(
-        actor_id=actor.id, full_name="New Staff", username="new.staff",
-        email="new@example.com", phone=None, role="support",
+        actor_id=actor.id,
+        full_name="New Staff",
+        username="new.staff",
+        email="new@example.com",
+        phone=None,
+        role="support",
     )
-    service.accept_invitation(raw_token=created.invitation_token, new_password="strong-password-123")
+    service.accept_invitation(
+        raw_token=created.invitation_token, new_password="strong-password-123"
+    )
     with pytest.raises(InvalidStaffInvitationError):
-        service.accept_invitation(raw_token=created.invitation_token, new_password="strong-password-456")
+        service.accept_invitation(
+            raw_token=created.invitation_token, new_password="strong-password-456"
+        )
 
 
 def test_expired_staff_invitation_is_rejected(actor):
     service, uow = make_service([actor])
     created = service.create_staff(
-        actor_id=actor.id, full_name="New Staff", username="new.staff",
-        email="new@example.com", phone=None, role="support",
+        actor_id=actor.id,
+        full_name="New Staff",
+        username="new.staff",
+        email="new@example.com",
+        phone=None,
+        role="support",
     )
     uow.staff_invitations.items[0].expires_at = datetime.now(UTC) - timedelta(seconds=1)
     with pytest.raises(InvalidStaffInvitationError):
-        service.accept_invitation(raw_token=created.invitation_token, new_password="strong-password-123")
+        service.accept_invitation(
+            raw_token=created.invitation_token, new_password="strong-password-123"
+        )
 
 
 def test_invalid_staff_invitation_does_not_activate_account(actor):
@@ -452,10 +561,16 @@ def test_invalid_staff_invitation_does_not_activate_account(actor):
 def test_acceptance_serializes_with_staff_administration_lock(actor):
     service, uow = make_service([actor])
     created = service.create_staff(
-        actor_id=actor.id, full_name="New Staff", username="new.staff",
-        email="new@example.com", phone=None, role="super_admin",
+        actor_id=actor.id,
+        full_name="New Staff",
+        username="new.staff",
+        email="new@example.com",
+        phone=None,
+        role="super_admin",
     )
-    service.accept_invitation(raw_token=created.invitation_token, new_password="strong-password-123")
+    service.accept_invitation(
+        raw_token=created.invitation_token, new_password="strong-password-123"
+    )
     assert uow.users.locks >= 2
 
 
@@ -498,8 +613,12 @@ def test_first_super_admin_bootstrap_is_one_time(actor):
 def test_pending_super_admin_invitation_does_not_count_as_active_super_admin(actor):
     service, uow = make_service([actor])
     created = service.create_staff(
-        actor_id=actor.id, full_name="Second Administrator", username="root.second",
-        email="root.second@example.com", phone=None, role="super_admin",
+        actor_id=actor.id,
+        full_name="Second Administrator",
+        username="root.second",
+        email="root.second@example.com",
+        phone=None,
+        role="super_admin",
     )
     assert created.staff.is_active is False
     assert uow.users.count_active_super_admins() == 1
@@ -508,8 +627,12 @@ def test_pending_super_admin_invitation_does_not_count_as_active_super_admin(act
 def test_cancelled_staff_invitation_cannot_be_accepted(actor):
     service, uow = make_service([actor])
     created = service.create_staff(
-        actor_id=actor.id, full_name="New Staff", username="new.staff",
-        email="new@example.com", phone=None, role="support",
+        actor_id=actor.id,
+        full_name="New Staff",
+        username="new.staff",
+        email="new@example.com",
+        phone=None,
+        role="support",
     )
     service.set_staff_active(actor_id=actor.id, staff_id=created.staff.id, is_active=False)
     with pytest.raises(InvalidStaffInvitationError):
@@ -544,7 +667,6 @@ def test_staff_invitation_email_is_staged_in_staff_creation_transaction(actor):
     assert uow.events[0][1]["template"] == "staff_invitation"
     assert uow.events[0][1]["token"] == result.invitation_token
     assert uow.events[-1] == "commit"
-
 
 
 def test_staff_provisioning_cannot_claim_a_pending_customer_email_change_address(actor):

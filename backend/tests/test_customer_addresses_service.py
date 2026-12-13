@@ -2,12 +2,12 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
+from app.errors import InvalidPaginationError, PermissionDeniedError, ResourceNotFoundError
 from app.services.customer_addresses import CustomerAddressService
-from app.services.errors import InvalidPaginationError, PermissionDeniedError, ResourceNotFoundError
-
 
 _UNSET = object()
 
@@ -61,7 +61,8 @@ class FakeAddressRepository:
     def list_for_customer(self, **kwargs):
         self.list_calls.append(kwargs)
         filtered = [
-            item for item in self.addresses
+            item
+            for item in self.addresses
             if kwargs.get("is_default") is None or item.is_default is kwargs["is_default"]
         ]
         start = kwargs["offset"]
@@ -78,7 +79,9 @@ class FakeAddressRepository:
 def make_service(*, customer=_UNSET, addresses=None):
     users = FakeUserRepository(customer=customer)
     address_repo = FakeAddressRepository(addresses=addresses)
-    service = CustomerAddressService(addresses=address_repo, users=users)
+    service = CustomerAddressService(
+        uow=SimpleNamespace(users=users, customer_addresses=address_repo), serviceability=Mock()
+    )
     return service, users, address_repo
 
 
@@ -146,9 +149,7 @@ def test_invalid_pagination_is_rejected(page: int, page_size: int) -> None:
     service, _, repository = make_service()
 
     with pytest.raises(InvalidPaginationError):
-        service.list_own_addresses(
-            principal=make_principal(), page=page, page_size=page_size
-        )
+        service.list_own_addresses(principal=make_principal(), page=page, page_size=page_size)
 
     assert repository.list_calls == []
 

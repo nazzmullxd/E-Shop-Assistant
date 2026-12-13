@@ -1,4 +1,5 @@
 """Offline receipt service checks; isolated fake UoW makes side effects observable."""
+
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
@@ -8,10 +9,12 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from app.core.exceptions import AppError
+from app.errors import AppError
 from app.schemas.inventory_contracts import StockReceiptRequest
 from app.services.inventory_writes import (
-    InventoryWriteService, check_quantity_unit, request_digest, validate_idempotency_key,
+    InventoryWriteService,
+    check_quantity_unit,
+    request_digest,
 )
 
 NOW = datetime(2026, 11, 19, 1, tzinfo=UTC)
@@ -20,7 +23,9 @@ NOW = datetime(2026, 11, 19, 1, tzinfo=UTC)
 class Writer:
     def __init__(self):
         self.variant = SimpleNamespace(
-            id=8, is_active=True, allow_fractional_quantity=False,
+            id=8,
+            is_active=True,
+            allow_fractional_quantity=False,
             product=SimpleNamespace(requires_expiry_tracking=False),
         )
         self.operations = {}
@@ -111,7 +116,8 @@ def principal(actor_id=31):
 
 def receipt(uow, *, payload=None, key="receipt-0001", variant_id=8, actor=31):
     return InventoryWriteService(uow).receive(
-        principal=principal(actor), variant_id=variant_id,
+        principal=principal(actor),
+        variant_id=variant_id,
         payload=payload or StockReceiptRequest(quantity="10", batch_code="LOT-01"),
         idempotency_key=key,
     )
@@ -128,14 +134,27 @@ def test_receipt_writes_matching_batch_movement_audit_and_token_in_one_commit():
     assert len(uow.audits) == len(uow.inventory_writes.created_operations) == 1
     assert uow.commits == 1 and uow.rollbacks == 0
     audit = uow.audits[0]
-    assert audit.after_data == {"variant_id": 8, "batch_id": 70, "movement_id": 95, "status": "available"}
+    assert audit.after_data == {
+        "variant_id": 8,
+        "batch_id": 70,
+        "movement_id": 95,
+        "status": "available",
+    }
     op = uow.inventory_writes.created_operations[0]
     assert op.idempotency_key == "receipt-0001"
-    assert op.request_hash == request_digest(8, StockReceiptRequest(quantity="10", batch_code="lot-01"))
+    assert op.request_hash == request_digest(
+        8, StockReceiptRequest(quantity="10", batch_code="lot-01")
+    )
     assert op.response_data["batch"]["id"] == 70
-    assert uow.inventory_writes.actions.index("variant_lock") < uow.inventory_writes.actions.index("batch")
-    assert uow.inventory_writes.actions.index("batch") < uow.inventory_writes.actions.index("movement")
-    assert uow.inventory_writes.actions.index("movement") < uow.inventory_writes.actions.index("idempotency")
+    assert uow.inventory_writes.actions.index("variant_lock") < uow.inventory_writes.actions.index(
+        "batch"
+    )
+    assert uow.inventory_writes.actions.index("batch") < uow.inventory_writes.actions.index(
+        "movement"
+    )
+    assert uow.inventory_writes.actions.index("movement") < uow.inventory_writes.actions.index(
+        "idempotency"
+    )
 
 
 def test_identical_replay_returns_original_snapshot_without_creating_stock():
@@ -147,7 +166,12 @@ def test_identical_replay_returns_original_snapshot_without_creating_stock():
     assert again.replayed is True and again.batch == original.batch
     assert again.movement == original.movement
     assert uow.commits == 1 and uow.rollbacks == 1
-    assert len(uow.inventory_writes.batches) == len(uow.inventory_writes.movements) == len(uow.audits) == 1
+    assert (
+        len(uow.inventory_writes.batches)
+        == len(uow.inventory_writes.movements)
+        == len(uow.audits)
+        == 1
+    )
     assert uow.inventory_writes.actions.count("variant_lock") == 1
 
 
@@ -162,7 +186,9 @@ def test_same_key_different_payload_is_conflict_without_stock_change():
     assert uow.commits == 1 and len(uow.inventory_writes.batches) == 1
 
 
-@pytest.mark.parametrize("key", [None, "", "key", "spaces key", "\ninvalid-key", "key/invalid", "é"*9, "a"*129])
+@pytest.mark.parametrize(
+    "key", [None, "", "key", "spaces key", "\ninvalid-key", "key/invalid", "é" * 9, "a" * 129]
+)
 def test_idempotency_key_is_required_and_strict(key):
     uow = UOW()
     with pytest.raises(AppError) as e:
@@ -233,7 +259,9 @@ def test_expired_batches_must_be_quarantined():
     with pytest.raises(AppError) as e:
         receipt(uow, payload=StockReceiptRequest(quantity="1", expiry_date=old))
     assert e.value.status_code == 409
-    result = receipt(uow, payload=StockReceiptRequest(quantity="1", expiry_date=old, status="quarantined"))
+    result = receipt(
+        uow, payload=StockReceiptRequest(quantity="1", expiry_date=old, status="quarantined")
+    )
     assert result.batch.status == "quarantined"
 
 

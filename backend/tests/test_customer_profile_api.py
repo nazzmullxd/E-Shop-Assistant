@@ -6,9 +6,12 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from app.dependencies.authentication import get_current_principal
-from app.dependencies.services import get_customer_profile_service, get_session_service
-from app.services.errors import ResourceNotFoundError
+from app.dependencies import (
+    get_current_principal,
+    get_customer_profile_service,
+    get_session_service,
+)
+from app.errors import ResourceNotFoundError
 
 
 class FakeCustomerProfileService:

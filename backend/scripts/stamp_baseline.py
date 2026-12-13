@@ -10,10 +10,10 @@ sys.path.insert(0, str(BACKEND_ROOT))
 
 from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402
+from scripts.verify_live_schema import compare_live_schema  # noqa: E402
 from sqlalchemy import create_engine, inspect, text  # noqa: E402
 
-from app.core.config import get_settings  # noqa: E402
-from scripts.verify_live_schema import compare_live_schema  # noqa: E402
+from app.config import get_settings  # noqa: E402
 
 BASELINE_REVISION = "0001_phase4_baseline"
 
@@ -42,13 +42,20 @@ def main() -> int:
             database_name = connection.execute(text("SELECT current_database()")).scalar_one()
             problems = compare_live_schema(connection, include_phase6=False)
             if problems:
-                print(f"FAIL: refusing to stamp {database_name}; live schema does not match ORM metadata:")
+                print(
+                    f"FAIL: refusing to stamp {database_name}; "
+                    "live schema does not match ORM metadata:"
+                )
                 for problem in problems:
                     print(f" - {problem}")
                 return 1
             inspector = inspect(connection)
             if inspector.has_table("alembic_version", schema="public"):
-                versions = connection.execute(text("SELECT version_num FROM public.alembic_version")).scalars().all()
+                versions = (
+                    connection.execute(text("SELECT version_num FROM public.alembic_version"))
+                    .scalars()
+                    .all()
+                )
                 try:
                     state = classify_existing_versions(versions)
                 except ValueError as exc:
@@ -59,10 +66,15 @@ def main() -> int:
                     return 0
 
         config = Config(str(BACKEND_ROOT / "alembic.ini"))
-        config.set_main_option("sqlalchemy.url", settings.database_url.get_secret_value().replace("%", "%%"))
+        config.set_main_option(
+            "sqlalchemy.url", settings.database_url.get_secret_value().replace("%", "%%")
+        )
         command.stamp(config, BASELINE_REVISION)
         print(f"PASS: verified schema and stamped {database_name} at {BASELINE_REVISION}.")
-        print("Stamping created/updated only Alembic's version marker; no application tables or rows were changed.")
+        print(
+            "Stamping created/updated only Alembic's version marker; no application "
+            "tables or rows were changed."
+        )
         return 0
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL: baseline stamping did not complete: {exc}")

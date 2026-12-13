@@ -5,8 +5,8 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from app.dependencies.services import get_session_service
-from app.services.errors import AuthenticationRequiredError
+from app.dependencies import get_session_service
+from app.errors import AuthenticationRequiredError
 
 
 class FakeSessionService:
@@ -49,9 +49,7 @@ def install_session_service(app):  # type: ignore[no-untyped-def]
     app.dependency_overrides.pop(get_session_service, None)
 
 
-def test_current_account_requires_bearer_token(
-    client: TestClient, install_session_service
-) -> None:  # type: ignore[no-untyped-def]
+def test_current_account_requires_bearer_token(client: TestClient, install_session_service) -> None:  # type: ignore[no-untyped-def]
     service = FakeSessionService()
     install_session_service(service)
     response = client.get("/api/v1/auth/me")
@@ -83,9 +81,7 @@ def test_current_account_rejects_revoked_or_invalid_session(
     assert response.headers["www-authenticate"] == "Bearer"
 
 
-def test_logout_requires_allowed_origin(
-    client: TestClient, install_session_service
-) -> None:  # type: ignore[no-untyped-def]
+def test_logout_requires_allowed_origin(client: TestClient, install_session_service) -> None:  # type: ignore[no-untyped-def]
     service = FakeSessionService()
     install_session_service(service)
     response = client.post(
@@ -112,7 +108,7 @@ def test_logout_revokes_cookie_session_and_clears_cookie(
     assert service.logout_calls[0]["user_agent"] == "testclient"
     assert "request_id" in service.logout_calls[0]
     cookie = response.headers["set-cookie"].lower()
-    assert "eshop_refresh=\"\"" in cookie
+    assert 'eshop_refresh=""' in cookie
     assert "max-age=0" in cookie
     assert "httponly" in cookie
     assert "path=/api/v1/auth" in cookie
@@ -165,9 +161,7 @@ def test_logout_all_revokes_all_user_sessions_and_clears_cookie(
     assert "max-age=0" in response.headers["set-cookie"].lower()
 
 
-def test_logout_all_requires_bearer_token(
-    client: TestClient, install_session_service
-) -> None:  # type: ignore[no-untyped-def]
+def test_logout_all_requires_bearer_token(client: TestClient, install_session_service) -> None:  # type: ignore[no-untyped-def]
     service = FakeSessionService()
     install_session_service(service)
     response = client.post(

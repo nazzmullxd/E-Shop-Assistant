@@ -1,4 +1,5 @@
 """Offline service checks for Product Management Part 8.3."""
+
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -7,13 +8,14 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from app.core.exceptions import AppError
+from app.errors import AppError, BusinessConflictError, PermissionDeniedError, ResourceNotFoundError
 from app.models.catalog import Product, ProductVariant
 from app.schemas.catalog_admin import (
-    ProductAvailabilityUpdateRequest, ProductCreateRequest, ProductUpdateRequest,
+    ProductAvailabilityUpdateRequest,
+    ProductCreateRequest,
+    ProductUpdateRequest,
 )
 from app.services.catalog_admin import ProductAdministrationService
-from app.services.errors import BusinessConflictError, PermissionDeniedError, ResourceNotFoundError
 
 NOW = datetime(2026, 11, 18, tzinfo=UTC)
 
@@ -28,16 +30,34 @@ def category(category_id=2, *, parent_id=None, is_active=True):
 
 def product(product_id=10, *, is_active=False, category_id=None, variants=None):
     item = Product(
-        id=product_id, name="Grocery", slug=f"grocery-{product_id}",
-        category_id=category_id, brand=None, description=None, ingredients=None,
-        allergen_information=None, storage_instructions=None, is_perishable=False,
-        requires_expiry_tracking=False, is_featured=False, is_active=is_active,
-        created_at=NOW, updated_at=NOW,
+        id=product_id,
+        name="Grocery",
+        slug=f"grocery-{product_id}",
+        category_id=category_id,
+        brand=None,
+        description=None,
+        ingredients=None,
+        allergen_information=None,
+        storage_instructions=None,
+        is_perishable=False,
+        requires_expiry_tracking=False,
+        is_featured=False,
+        is_active=is_active,
+        created_at=NOW,
+        updated_at=NOW,
     )
-    item.variants = [ProductVariant(
-        sku=f"SKU-{i}", variant_name="Package", unit_code="piece", price=1,
-        is_active=v[0], is_default=v[1], reorder_level=0,
-    ) for i, v in enumerate(variants or [])]
+    item.variants = [
+        ProductVariant(
+            sku=f"SKU-{i}",
+            variant_name="Package",
+            unit_code="piece",
+            price=1,
+            is_active=v[0],
+            is_default=v[1],
+            reorder_level=0,
+        )
+        for i, v in enumerate(variants or [])
+    ]
     item.images = []
     return item
 
@@ -67,7 +87,9 @@ class FakeProducts:
     def list_admin(self, *, offset, limit, search, category_id, is_active, is_featured, sort_by):
         items = list(self.items.values())
         if search:
-            items = [p for p in items if search.lower() in p.name.lower() or search.lower() in p.slug]
+            items = [
+                p for p in items if search.lower() in p.name.lower() or search.lower() in p.slug
+            ]
         if category_id is not None:
             items = [p for p in items if p.category_id == category_id]
         if is_active is not None:
@@ -75,7 +97,7 @@ class FakeProducts:
         if is_featured is not None:
             items = [p for p in items if p.is_featured == is_featured]
         items.sort(key=lambda p: p.id, reverse=sort_by == "newest")
-        return items[offset:offset+limit], len(items)
+        return items[offset : offset + limit], len(items)
 
 
 class FakeUow:
@@ -120,7 +142,9 @@ def publish_payload(value=True):
 
 def test_create_draft_persists_and_audits_once():
     service, uow = setup(categories=[category()])
-    item = service.create_product(principal=principal(), payload=create_payload(category_id=2), ip_address="127.0.0.1")
+    item = service.create_product(
+        principal=principal(), payload=create_payload(category_id=2), ip_address="127.0.0.1"
+    )
     assert item.name == "Brown Rice" and item.is_active is False
     assert item.category_id == 2 and item.slug == "brown-rice"
     assert uow.commits == 1 and uow.flushes == 1 and uow.products.locks == 1
@@ -161,8 +185,9 @@ def test_customers_cannot_read_admin_products(role):
 def test_service_uses_authoritative_user_role_and_status():
     service, _ = setup([product()], role="inventory", active=True)
     with pytest.raises(PermissionDeniedError):
-        service.update_product(principal=principal("manager"), product_id=10,
-                               payload=ProductUpdateRequest(name="New"))
+        service.update_product(
+            principal=principal("manager"), product_id=10, payload=ProductUpdateRequest(name="New")
+        )
     service, _ = setup([product()], active=False)
     with pytest.raises(PermissionDeniedError):
         service.get_product(principal=principal(), product_id=10)
@@ -171,7 +196,9 @@ def test_service_uses_authoritative_user_role_and_status():
 def test_duplicate_slug_conflict_and_missing_category_404():
     service, uow = setup([product()])
     with pytest.raises(BusinessConflictError):
-        service.create_product(principal=principal(), payload=ProductCreateRequest(name="x", slug="grocery-10"))
+        service.create_product(
+            principal=principal(), payload=ProductCreateRequest(name="x", slug="grocery-10")
+        )
     with pytest.raises(ResourceNotFoundError):
         service.create_product(principal=principal(), payload=create_payload(category_id=999))
     assert uow.commits == 0 and uow.rollbacks == 2
@@ -180,7 +207,9 @@ def test_duplicate_slug_conflict_and_missing_category_404():
 def test_metadata_patch_is_truly_partial_and_does_not_publish():
     draft = product()
     service, uow = setup([draft])
-    update = ProductUpdateRequest(brand="  Brand  ", description="Long editable product description")
+    update = ProductUpdateRequest(
+        brand="  Brand  ", description="Long editable product description"
+    )
     result = service.update_product(principal=principal(), product_id=10, payload=update)
     assert result is draft and draft.name == "Grocery" and draft.brand == "  Brand  "
     assert draft.is_active is False and uow.commits == 1 and uow.products.row_locks == 1
@@ -195,9 +224,13 @@ def test_clearing_nullable_field_explicitly_and_noop_does_not_audit():
     draft = product()
     draft.brand = "Brand"
     service, uow = setup([draft])
-    service.update_product(principal=principal(), product_id=10, payload=ProductUpdateRequest(brand=None))
+    service.update_product(
+        principal=principal(), product_id=10, payload=ProductUpdateRequest(brand=None)
+    )
     assert draft.brand is None and uow.commits == 1
-    service.update_product(principal=principal(), product_id=10, payload=ProductUpdateRequest(brand=None))
+    service.update_product(
+        principal=principal(), product_id=10, payload=ProductUpdateRequest(brand=None)
+    )
     assert uow.commits == 1 and uow.rollbacks == 1 and len(uow.audit) == 1
 
 
@@ -207,7 +240,9 @@ def test_empty_patch_and_missing_product():
         service.update_product(principal=principal(), product_id=8, payload=ProductUpdateRequest())
     assert exc.value.status_code == 422
     with pytest.raises(ResourceNotFoundError):
-        service.update_product(principal=principal(), product_id=8, payload=ProductUpdateRequest(name="New"))
+        service.update_product(
+            principal=principal(), product_id=8, payload=ProductUpdateRequest(name="New")
+        )
     assert uow.commits == 0 and uow.rollbacks == 1
 
 
@@ -215,12 +250,14 @@ def test_active_product_cannot_move_to_inactive_category_or_ancestor():
     current = product(is_active=True, variants=[(True, True)])
     service, uow = setup([current], [category(2, is_active=False)])
     with pytest.raises(BusinessConflictError, match="active category"):
-        service.update_product(principal=principal(), product_id=10,
-                               payload=ProductUpdateRequest(category_id=2))
+        service.update_product(
+            principal=principal(), product_id=10, payload=ProductUpdateRequest(category_id=2)
+        )
     service, uow = setup([current], [category(2, parent_id=3), category(3, is_active=False)])
     with pytest.raises(BusinessConflictError, match="active category"):
-        service.update_product(principal=principal(), product_id=10,
-                               payload=ProductUpdateRequest(category_id=2))
+        service.update_product(
+            principal=principal(), product_id=10, payload=ProductUpdateRequest(category_id=2)
+        )
 
 
 def test_draft_may_link_inactive_category_but_must_not_publish():
@@ -231,7 +268,16 @@ def test_draft_may_link_inactive_category_but_must_not_publish():
     assert not draft.is_active and uow.commits == 0
 
 
-@pytest.mark.parametrize("variants", [[], [(False, True)], [(True, False)], [(True, False), (True, False)], [(True, True), (True, True)]])
+@pytest.mark.parametrize(
+    "variants",
+    [
+        [],
+        [(False, True)],
+        [(True, False)],
+        [(True, False), (True, False)],
+        [(True, True), (True, True)],
+    ],
+)
 def test_publish_requires_one_active_default_variant(variants):
     draft = product(variants=variants)
     service, uow = setup([draft])
@@ -245,9 +291,14 @@ def test_publish_success_then_archive_writes_two_audit_events():
     service, uow = setup([draft], [category(2)])
     service.update_availability(principal=principal(), product_id=10, payload=publish_payload())
     assert draft.is_active and uow.commits == 1
-    service.update_availability(principal=principal(), product_id=10, payload=publish_payload(False))
+    service.update_availability(
+        principal=principal(), product_id=10, payload=publish_payload(False)
+    )
     assert not draft.is_active and uow.commits == 2 and uow.products.locks == 2
-    assert [event.action for event in uow.audit] == ["catalog.product.published", "catalog.product.archived"]
+    assert [event.action for event in uow.audit] == [
+        "catalog.product.published",
+        "catalog.product.archived",
+    ]
 
 
 @pytest.mark.parametrize("role", ["inventory", "manager", "super_admin"])
@@ -261,13 +312,17 @@ def test_inventory_and_management_can_toggle_availability(role):
 def test_support_and_customers_cannot_publish(role):
     service, uow = setup([product(variants=[(True, True)])], role=role)
     with pytest.raises(PermissionDeniedError):
-        service.update_availability(principal=principal(role), product_id=10, payload=publish_payload())
+        service.update_availability(
+            principal=principal(role), product_id=10, payload=publish_payload()
+        )
     assert uow.commits == 0
 
 
 def test_idempotent_availability_does_not_write():
     service, uow = setup([product()])
-    service.update_availability(principal=principal(), product_id=10, payload=publish_payload(False))
+    service.update_availability(
+        principal=principal(), product_id=10, payload=publish_payload(False)
+    )
     assert uow.commits == 0 and uow.audit == [] and uow.rollbacks == 1
 
 
@@ -294,8 +349,9 @@ def test_update_conflict_rolls_back():
     service, uow = setup([item])
     uow.conflict = True
     with pytest.raises(BusinessConflictError):
-        service.update_product(principal=principal(), product_id=10,
-                               payload=ProductUpdateRequest(name="Renamed"))
+        service.update_product(
+            principal=principal(), product_id=10, payload=ProductUpdateRequest(name="Renamed")
+        )
     assert uow.rollbacks >= 1 and uow.commits == 0
 
 

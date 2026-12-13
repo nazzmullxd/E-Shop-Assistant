@@ -7,13 +7,12 @@ from types import SimpleNamespace
 import pytest
 from pydantic import SecretStr
 
-from app.core.config import Settings
+from app.config import Settings
 from app.repositories.email_outbox import ClaimedEmail
 from app.security.email_outbox import EmailPayloadError, decrypt_payload, encrypt_payload
 from app.services.email_outbox import EmailOutboxService
 from app.workers import email_outbox as worker_module
 from app.workers.email_outbox import EmailOutboxWorker
-
 
 TEST_KEY = base64.urlsafe_b64encode(bytes(range(32))).decode("ascii")
 
@@ -82,7 +81,9 @@ def test_email_outbox_rejects_ciphertext_tampering_and_wrong_key():
         key=bytes(range(32)),
     )
     with pytest.raises(EmailPayloadError):
-        decrypt_payload(ciphertext[:-1] + bytes([ciphertext[-1] ^ 1]), nonce, key=bytes(range(32)), version=1)
+        decrypt_payload(
+            ciphertext[:-1] + bytes([ciphertext[-1] ^ 1]), nonce, key=bytes(range(32)), version=1
+        )
     with pytest.raises(EmailPayloadError):
         decrypt_payload(ciphertext, nonce, key=b"x" * 32, version=1)
 
@@ -92,7 +93,9 @@ def test_email_outbox_rejects_unsupported_template_and_header_injection():
     with pytest.raises(ValueError, match="Unsupported"):
         service.enqueue(FakeUow(), template="arbitrary", recipient="x@example.com", token="secret")
     with pytest.raises(ValueError, match="Invalid email recipient"):
-        service.enqueue(FakeUow(), template="password_changed", recipient="x@example.com\r\nBcc:bad", token=None)
+        service.enqueue(
+            FakeUow(), template="password_changed", recipient="x@example.com\r\nBcc:bad", token=None
+        )
 
 
 def test_email_outbox_disabled_mode_does_not_persist_payload():
@@ -100,9 +103,10 @@ def test_email_outbox_disabled_mode_does_not_persist_payload():
     service = EmailOutboxService(
         Settings(_env_file=None, app_env="test", email_delivery_mode="disabled")
     )
-    assert service.enqueue(
-        uow, template="password_changed", recipient="x@example.com", token=None
-    ) is None
+    assert (
+        service.enqueue(uow, template="password_changed", recipient="x@example.com", token=None)
+        is None
+    )
     assert uow.email_outbox.items == []
 
 
@@ -149,7 +153,9 @@ class FakeWorkerRepository:
         self.statuses[message_id] = "sent"
         return True
 
-    def mark_failed(self, *, message_id, worker_id, error_code, retry_delay_seconds, permanent=False):
+    def mark_failed(
+        self, *, message_id, worker_id, error_code, retry_delay_seconds, permanent=False
+    ):
         self.failures.append((message_id, error_code, retry_delay_seconds, permanent))
         status = "dead" if permanent else "pending"
         self.statuses[message_id] = status
@@ -224,7 +230,8 @@ def test_worker_dead_letters_unreadable_payload(monkeypatch):
         id=message.id,
         message_id=message.message_id,
         purpose=message.purpose,
-        encrypted_payload=message.encrypted_payload[:-1] + bytes([message.encrypted_payload[-1] ^ 1]),
+        encrypted_payload=message.encrypted_payload[:-1]
+        + bytes([message.encrypted_payload[-1] ^ 1]),
         payload_nonce=message.payload_nonce,
         encryption_version=message.encryption_version,
         attempt_count=1,

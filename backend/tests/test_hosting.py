@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from app.core.config import Settings
+from app.config import Settings
 from app.hosting_preflight import inspect_configuration, public_origin
 from app.runtime import server_options
 

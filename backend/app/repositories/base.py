@@ -46,26 +46,17 @@ class BaseRepository(Generic[ModelT]):
         statement = select(func.count()).select_from(self.model)
         return int(self.session.scalar(statement) or 0)
 
-    def _filtered_page(self, *filters: ColumnElement[bool], offset: int, limit: int,
-                       order_by: tuple) -> tuple[list[ModelT], int]:
+    def _filtered_page(
+        self, *filters: ColumnElement[bool], offset: int, limit: int, order_by: tuple
+    ) -> tuple[list[ModelT], int]:
         """Count and page the same model with identical predicates, count first."""
-        total = int(self.session.scalar(select(func.count()).select_from(self.model).where(*filters)) or 0)
-        statement = select(self.model).where(*filters).order_by(*order_by).offset(offset).limit(limit)
-        return list(self.session.scalars(statement).all()), total
-
-    def list_all(self, *, offset: int = 0, limit: int = 100) -> list[ModelT]:
-        """Return a bounded page of records in primary-key order."""
-        primary_key_attributes = [
-            getattr(self.model, column.key)
-            for column in self.model.__table__.primary_key.columns
-        ]
-        statement = (
-            select(self.model)
-            .order_by(*primary_key_attributes)
-            .offset(offset)
-            .limit(limit)
+        total = int(
+            self.session.scalar(select(func.count()).select_from(self.model).where(*filters)) or 0
         )
-        return list(self.session.scalars(statement).all())
+        statement = (
+            select(self.model).where(*filters).order_by(*order_by).offset(offset).limit(limit)
+        )
+        return list(self.session.scalars(statement).all()), total
 
     def refresh(self, entity: ModelT) -> ModelT:
         """Refresh an entity from the current transaction."""

@@ -14,11 +14,12 @@ BACKEND_ROOT = Path(__file__).resolve().parents[1]
 PROJECT_ROOT = BACKEND_ROOT.parent
 sys.path.insert(0, str(BACKEND_ROOT))
 
-from app.db.base import Base  # noqa: E402
-import app.models  # noqa: E402,F401
 from sqlalchemy import CheckConstraint, UniqueConstraint  # noqa: E402
 from sqlalchemy.dialects import postgresql  # noqa: E402
 from sqlalchemy.orm import configure_mappers  # noqa: E402
+
+import app.models  # noqa: E402,F401
+from app.db.base import Base  # noqa: E402
 
 
 def split_top_level(sql: str) -> list[str]:
@@ -144,7 +145,9 @@ def extract_table_definitions(sql_text: str) -> dict[str, dict[str, tuple[str, b
     return result
 
 
-def extract_foreign_keys(sql_text: str) -> dict[str, set[tuple[tuple[str, ...], str, tuple[str, ...], str | None]]]:
+def extract_foreign_keys(
+    sql_text: str,
+) -> dict[str, set[tuple[tuple[str, ...], str, tuple[str, ...], str | None]]]:
     """Extract local/remote column tuples and ON DELETE actions from table DDL."""
     result: dict[str, set[tuple[tuple[str, ...], str, tuple[str, ...], str | None]]] = {}
     pattern = re.compile(r"CREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?\s+(\w+)\s*\(", re.I)
@@ -185,7 +188,11 @@ def extract_foreign_keys(sql_text: str) -> dict[str, set[tuple[tuple[str, ...], 
             if table_level:
                 local = tuple(item.strip().strip('"') for item in table_level.group(1).split(","))
                 remote = tuple(item.strip().strip('"') for item in table_level.group(3).split(","))
-                action = re.sub(r"\s+", " ", table_level.group(4).upper()) if table_level.group(4) else None
+                action = (
+                    re.sub(r"\s+", " ", table_level.group(4).upper())
+                    if table_level.group(4)
+                    else None
+                )
                 foreign_keys.add((local, table_level.group(2), remote, action))
                 continue
 
@@ -198,7 +205,9 @@ def extract_foreign_keys(sql_text: str) -> dict[str, set[tuple[tuple[str, ...], 
             if inline and reference:
                 local = (inline.group(1),)
                 remote = tuple(item.strip().strip('"') for item in reference.group(2).split(","))
-                action = re.sub(r"\s+", " ", reference.group(3).upper()) if reference.group(3) else None
+                action = (
+                    re.sub(r"\s+", " ", reference.group(3).upper()) if reference.group(3) else None
+                )
                 foreign_keys.add((local, reference.group(1), remote, action))
         result[table_name] = foreign_keys
     return result
@@ -217,7 +226,9 @@ def extract_index_names(sql_text: str) -> dict[str, set[str]]:
     return result
 
 
-def extract_constraint_contracts(sql_texts: list[str]) -> tuple[dict[str, int], dict[str, set[tuple[str, ...]]]]:
+def extract_constraint_contracts(
+    sql_texts: list[str],
+) -> tuple[dict[str, int], dict[str, set[tuple[str, ...]]]]:
     """Extract check-constraint counts and table UNIQUE column tuples."""
     check_counts: dict[str, int] = {}
     unique_constraints: dict[str, set[tuple[str, ...]]] = {}
@@ -254,7 +265,9 @@ def extract_constraint_contracts(sql_texts: list[str]) -> tuple[dict[str, int], 
                     check_counts[table_name] = check_counts.get(table_name, 0) + 1
                 table_unique = re.search(r"\bUNIQUE\s*\(([^)]*)\)", segment, re.I)
                 if table_unique:
-                    columns = tuple(item.strip().strip('"') for item in table_unique.group(1).split(","))
+                    columns = tuple(
+                        item.strip().strip('"') for item in table_unique.group(1).split(",")
+                    )
                     unique_constraints.setdefault(table_name, set()).add(columns)
                 else:
                     inline = re.match(r"^\s*(\w+)\s+", segment)
@@ -280,6 +293,26 @@ def extract_constraint_contracts(sql_texts: list[str]) -> tuple[dict[str, int], 
             check_counts[table_name] = check_counts.get(table_name, 0) + 1
 
     return check_counts, unique_constraints
+
+
+def bootstrap_sql_errors(sql_texts: list[str]) -> list[str]:
+    """Keep the bootstrap free of seeded data and destructive statements."""
+    sql = "\n".join(re.sub(r"--.*", "", text) for text in sql_texts)
+    errors = []
+    forbidden = re.search(
+        r"\b(INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|TRUNCATE\s+TABLE|DROP\s+TABLE)\b",
+        sql,
+        re.I,
+    )
+    if forbidden:
+        errors.append(
+            f"Unexpected data-changing/destructive bootstrap statement: {forbidden.group(0)}"
+        )
+    if not re.search(
+        r"CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+variant_inventory_availability\s+AS\b", sql, re.I
+    ):
+        errors.append("Missing bootstrap view variant_inventory_availability")
+    return errors
 
 
 def main() -> int:
@@ -318,7 +351,9 @@ def main() -> int:
 
     ddl_check_counts, ddl_unique_constraints = extract_constraint_contracts(ddl_texts)
     orm_tables = Base.metadata.tables
-    errors: list[str] = []
+    # Later migrations intentionally backfill security history; only the two
+    # bootstrap DDL files must remain free of seeded data and destructive writes.
+    errors: list[str] = bootstrap_sql_errors(ddl_texts[:2])
     missing_models = sorted(set(ddl_tables) - set(orm_tables))
     unexpected_models = sorted(set(orm_tables) - set(ddl_tables))
     if missing_models:
@@ -339,15 +374,22 @@ def main() -> int:
             errors.append(f"{table_name}: no ORM primary key configured")
         for column_name, (ddl_type, ddl_nullable) in ddl_definitions[table_name].items():
             column = orm_tables[table_name].columns[column_name]
-            orm_type = re.sub(r"\s+", "", str(column.type.compile(dialect=postgresql.dialect())).upper())
+            orm_type = re.sub(
+                r"\s+", "", str(column.type.compile(dialect=postgresql.dialect())).upper()
+            )
             if orm_type == "TIMESTAMPWITHTIMEZONE":
                 orm_type = "TIMESTAMPWITH TIMEZONE"
             elif orm_type == "TIMEWITHOUTTIMEZONE":
                 orm_type = "TIMEWITHOUTTIMEZONE"
             if ddl_type != orm_type:
-                errors.append(f"{table_name}.{column_name}: DDL type {ddl_type} != ORM type {orm_type}")
+                errors.append(
+                    f"{table_name}.{column_name}: DDL type {ddl_type} != ORM type {orm_type}"
+                )
             if ddl_nullable != column.nullable:
-                errors.append(f"{table_name}.{column_name}: DDL nullable={ddl_nullable} != ORM nullable={column.nullable}")
+                errors.append(
+                    f"{table_name}.{column_name}: DDL nullable={ddl_nullable} "
+                    f"!= ORM nullable={column.nullable}"
+                )
 
     for table_name in sorted(set(ddl_tables) & set(orm_tables)):
         orm_foreign_keys = set()
@@ -366,10 +408,17 @@ def main() -> int:
             if extra:
                 errors.append(f"{table_name}: ORM has extra foreign keys {sorted(extra)}")
 
-        orm_check_count = sum(1 for constraint in orm_tables[table_name].constraints if isinstance(constraint, CheckConstraint))
+        orm_check_count = sum(
+            1
+            for constraint in orm_tables[table_name].constraints
+            if isinstance(constraint, CheckConstraint)
+        )
         expected_check_count = ddl_check_counts.get(table_name, 0)
         if orm_check_count != expected_check_count:
-            errors.append(f"{table_name}: DDL has {expected_check_count} CHECK constraints, ORM has {orm_check_count}")
+            errors.append(
+                f"{table_name}: DDL has {expected_check_count} CHECK constraints, "
+                f"ORM has {orm_check_count}"
+            )
 
         orm_unique_constraints = {
             tuple(column.name for column in constraint.columns)
@@ -379,7 +428,9 @@ def main() -> int:
         expected_unique_constraints = ddl_unique_constraints.get(table_name, set())
         if orm_unique_constraints != expected_unique_constraints:
             errors.append(
-                f"{table_name}: UNIQUE constraint mismatch; DDL={sorted(expected_unique_constraints)}, ORM={sorted(orm_unique_constraints)}"
+                f"{table_name}: UNIQUE constraint mismatch; "
+                f"DDL={sorted(expected_unique_constraints)}, "
+                f"ORM={sorted(orm_unique_constraints)}"
             )
 
         orm_index_names = {index.name for index in orm_tables[table_name].indexes}
@@ -398,10 +449,16 @@ def main() -> int:
     print(f"DDL tables discovered: {len(ddl_tables)}")
     print(f"ORM tables registered: {len(orm_tables)}")
     print(f"ORM view mappings: {len(app.models.__all__) - len(orm_tables)}")
-    print(f"DDL foreign-key constraints discovered: {sum(len(items) for items in ddl_foreign_keys.values())}")
+    print(
+        "DDL foreign-key constraints discovered: "
+        f"{sum(len(items) for items in ddl_foreign_keys.values())}"
+    )
     print(f"DDL explicit indexes discovered: {sum(len(items) for items in ddl_indexes.values())}")
     print(f"DDL CHECK constraints discovered: {sum(ddl_check_counts.values())}")
-    print(f"DDL UNIQUE constraints discovered: {sum(len(items) for items in ddl_unique_constraints.values())}")
+    print(
+        "DDL UNIQUE constraints discovered: "
+        f"{sum(len(items) for items in ddl_unique_constraints.values())}"
+    )
     if errors:
         print("\nORM/DDL contract check: FAIL")
         for error in errors:

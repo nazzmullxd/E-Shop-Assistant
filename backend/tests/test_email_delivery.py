@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import pytest
 from pydantic import SecretStr
 
-from app.core.config import Settings
-from app.services.email_delivery import EmailDeliveryService
+from app.config import Settings
+from app.services.email_delivery import EmailDeliveryDisabledError, EmailDeliveryService
 
 
 def test_console_email_delivery_logs_verification_link(caplog):
@@ -13,7 +14,14 @@ def test_console_email_delivery_logs_verification_link(caplog):
         email_delivery_mode="console",
         email_verification_url="http://localhost:3000/verify-email?source=registration",
     )
-    EmailDeliveryService(settings).send_verification_email("customer@example.com", "ev_" + "t" * 64)
+    EmailDeliveryService(settings).deliver_outbox_payload(
+        {
+            "template": "email_verification",
+            "recipient": "customer@example.com",
+            "token": "ev_" + "t" * 64,
+        },
+        message_id="<delivery-test@example.com>",
+    )
     assert "Development email verification link" in caplog.text
     assert "source=registration" in caplog.text
     assert "token=ev_" in caplog.text
@@ -21,8 +29,15 @@ def test_console_email_delivery_logs_verification_link(caplog):
 
 def test_disabled_email_delivery_does_not_log_raw_token(caplog):
     settings = Settings(_env_file=None, app_env="test", email_delivery_mode="disabled")
-    EmailDeliveryService(settings).send_verification_email("customer@example.com", "ev_" + "t" * 64)
-    assert "disabled" in caplog.text
+    with pytest.raises(EmailDeliveryDisabledError):
+        EmailDeliveryService(settings).deliver_outbox_payload(
+            {
+                "template": "email_verification",
+                "recipient": "customer@example.com",
+                "token": "ev_" + "t" * 64,
+            },
+            message_id="<disabled-test@example.com>",
+        )
     assert "ev_" not in caplog.text
 
 
@@ -64,7 +79,14 @@ def test_smtp_delivery_builds_message_and_uses_starttls(monkeypatch):
         smtp_from_email="no-reply@example.com",
         smtp_starttls=True,
     )
-    EmailDeliveryService(settings).send_verification_email("customer@example.com", "ev_" + "t" * 64)
+    EmailDeliveryService(settings).deliver_outbox_payload(
+        {
+            "template": "email_verification",
+            "recipient": "customer@example.com",
+            "token": "ev_" + "t" * 64,
+        },
+        message_id="<delivery-test@example.com>",
+    )
     assert captured["connection"] == ("smtp.example.com", 587, 10)
     assert captured["starttls"] is True
     assert captured["ehlo"] == 2
@@ -84,8 +106,13 @@ def test_console_password_reset_delivery_logs_reset_link(caplog):
         password_reset_url="http://localhost:3000/reset-password?source=security",
         password_reset_token_minutes=45,
     )
-    EmailDeliveryService(settings).send_password_reset_email(
-        "customer@example.com", "pr_" + "r" * 64
+    EmailDeliveryService(settings).deliver_outbox_payload(
+        {
+            "template": "password_reset",
+            "recipient": "customer@example.com",
+            "token": "pr_" + "r" * 64,
+        },
+        message_id="<delivery-test@example.com>",
     )
     assert "Development password reset link" in caplog.text
     assert "source=security" in caplog.text
@@ -94,7 +121,10 @@ def test_console_password_reset_delivery_logs_reset_link(caplog):
 
 def test_password_changed_notice_does_not_include_reset_token(caplog):
     settings = Settings(_env_file=None, app_env="test", email_delivery_mode="console")
-    EmailDeliveryService(settings).send_password_changed_notice("customer@example.com")
+    EmailDeliveryService(settings).deliver_outbox_payload(
+        {"template": "password_changed", "recipient": "customer@example.com", "token": None},
+        message_id="<delivery-test@example.com>",
+    )
     assert "password changed notification" in caplog.text
     assert "token=" not in caplog.text
 
@@ -138,8 +168,13 @@ def test_smtp_password_reset_email_uses_configured_reset_url(monkeypatch):
         smtp_from_email="no-reply@example.com",
         smtp_starttls=True,
     )
-    EmailDeliveryService(settings).send_password_reset_email(
-        "customer@example.com", "pr_" + "r" * 64
+    EmailDeliveryService(settings).deliver_outbox_payload(
+        {
+            "template": "password_reset",
+            "recipient": "customer@example.com",
+            "token": "pr_" + "r" * 64,
+        },
+        message_id="<delivery-test@example.com>",
     )
     assert captured["starttls"] is True
     assert captured["message"]["Subject"] == "Reset your eShop Assistant password"
@@ -155,8 +190,13 @@ def test_console_staff_invitation_delivery_logs_one_time_setup_link(caplog):
         staff_invitation_url="http://localhost:3000/accept-staff-invitation?source=team",
         staff_invitation_token_hours=36,
     )
-    EmailDeliveryService(settings).send_staff_invitation_email(
-        "staff@example.com", "ev_" + "s" * 64
+    EmailDeliveryService(settings).deliver_outbox_payload(
+        {
+            "template": "staff_invitation",
+            "recipient": "staff@example.com",
+            "token": "ev_" + "s" * 64,
+        },
+        message_id="<delivery-test@example.com>",
     )
     assert "Development staff invitation link" in caplog.text
     assert "source=team" in caplog.text
@@ -197,12 +237,20 @@ def test_smtp_staff_invitation_email_uses_configured_invitation_url(monkeypatch)
         smtp_from_email="no-reply@example.com",
         smtp_starttls=True,
     )
-    EmailDeliveryService(settings).send_staff_invitation_email(
-        "staff@example.com", "ev_" + "s" * 64
+    EmailDeliveryService(settings).deliver_outbox_payload(
+        {
+            "template": "staff_invitation",
+            "recipient": "staff@example.com",
+            "token": "ev_" + "s" * 64,
+        },
+        message_id="<delivery-test@example.com>",
     )
     assert captured["starttls"] is True
     assert captured["message"]["Subject"] == "You're invited to eShop Assistant"
-    assert "https://shop.example.com/accept-staff-invitation?token=ev_" in captured["message"].get_content()
+    assert (
+        "https://shop.example.com/accept-staff-invitation?token=ev_"
+        in captured["message"].get_content()
+    )
     assert "48 hours" in captured["message"].get_content()
 
 
@@ -210,7 +258,11 @@ def test_email_headers_reject_line_break_injection():
     settings = Settings(_env_file=None, app_env="test", email_delivery_mode="disabled")
     service = EmailDeliveryService(settings)
     try:
-        service._message(recipient="customer@example.com\r\nBcc: attacker@example.com", subject="Test", body="Hello")
+        service._message(
+            recipient="customer@example.com\r\nBcc: attacker@example.com",
+            subject="Test",
+            body="Hello",
+        )
     except ValueError as exc:
         assert "line breaks" in str(exc)
     else:
@@ -283,7 +335,10 @@ def test_customer_email_change_verification_email_uses_configured_url_and_expiry
     )
     message = captured["message"]
     assert message["Subject"] == "Confirm your new eShop Assistant email address"
-    assert "https://shop.example.com/account/verify-email-change?source=profile&token=ec_" in message.get_content()
+    assert (
+        "https://shop.example.com/account/verify-email-change?source=profile&token=ec_"
+        in message.get_content()
+    )
     assert "45 minutes" in message.get_content()
 
 

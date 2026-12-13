@@ -6,9 +6,9 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from app.dependencies.services import get_refresh_service
+from app.dependencies import get_refresh_service
+from app.errors import InvalidRefreshTokenError
 from app.security.tokens import IssuedAccessToken, IssuedRefreshToken
-from app.services.errors import InvalidRefreshTokenError
 from app.services.authentication import RefreshResult
 
 
@@ -105,7 +105,7 @@ def test_invalid_refresh_clears_cookie_and_returns_generic_401(
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "INVALID_REFRESH_TOKEN"
     cleared_cookie = response.headers.get("set-cookie", "")
-    assert "eshop_refresh=\"\"" in cleared_cookie
+    assert 'eshop_refresh=""' in cleared_cookie
     assert "max-age=0" in cleared_cookie.lower()
 
 

@@ -10,7 +10,7 @@ from email.utils import formataddr, formatdate, make_msgid
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from app.core.config import Settings
+from app.config import Settings
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +34,9 @@ class EmailDeliveryService:
         parts = urlsplit(base_url)
         query = dict(parse_qsl(parts.query, keep_blank_values=True))
         query["token"] = token
-        return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
+        return urlunsplit(
+            (parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment)
+        )
 
     def _message(
         self,
@@ -77,34 +79,9 @@ class EmailDeliveryService:
                 )
             client.send_message(message)
 
-    def _deliver(
-        self,
-        message: EmailMessage,
-        *,
-        purpose: str,
-        recipient: str,
-        link: str | None = None,
-    ) -> None:
-        """Legacy best-effort helper retained for compatibility in isolated tests."""
-        mode = self.settings.email_delivery_mode
-        if mode == "disabled":
-            logger.warning("Email delivery is disabled; %s message was not sent.", purpose)
-            return
-        if mode == "console":
-            if self.settings.app_env not in {"local", "development", "test"}:
-                logger.error("Console email delivery is prohibited outside development.")
-                return
-            if link:
-                logger.info("Development %s link for %s: %s", purpose, recipient, link)
-            else:
-                logger.info("Development %s notification prepared for %s.", purpose, recipient)
-            return
-        try:
-            self._send_smtp(message)
-        except (OSError, smtplib.SMTPException, EmailDeliveryError):
-            logger.exception("%s email delivery failed.", purpose)
-
-    def _render_outbox_payload(self, payload: dict[str, Any], *, message_id: str) -> tuple[EmailMessage, str, str | None]:
+    def _render_outbox_payload(
+        self, payload: dict[str, Any], *, message_id: str
+    ) -> tuple[EmailMessage, str, str | None]:
         template = payload["template"]
         recipient = payload["recipient"]
         token = payload.get("token")
@@ -115,7 +92,8 @@ class EmailDeliveryService:
             subject = "Verify your eShop Assistant email address"
             body = (
                 "Please verify your eShop Assistant email address by opening this link:\n\n"
-                f"{link}\n\nThis link expires in {self.settings.email_verification_token_hours} hours. "
+                f"{link}\n\nThis link expires in "
+                f"{self.settings.email_verification_token_hours} hours. "
                 "If you did not create this account, you can ignore this message."
             )
             purpose = "email verification"
@@ -136,7 +114,8 @@ class EmailDeliveryService:
             body = (
                 "A password reset was requested for your eShop Assistant account. "
                 "If you made this request, open the following link to choose a new password:\n\n"
-                f"{link}\n\nThis link expires in {self.settings.password_reset_token_minutes} minutes "
+                f"{link}\n\nThis link expires in "
+                f"{self.settings.password_reset_token_minutes} minutes "
                 "and can only be used once. If you did not request a password reset, ignore this "
                 "email. Your current password will remain unchanged."
             )
@@ -157,7 +136,8 @@ class EmailDeliveryService:
                 "To confirm that you control this address, open the link below while signed in "
                 "to your account:\n\n"
                 f"{link}\n\nThis link expires in "
-                f"{self.settings.customer_email_change_token_minutes} minutes and can only be used once. "
+                f"{self.settings.customer_email_change_token_minutes} minutes "
+                "and can only be used once. "
                 "Your account email will not change unless verification succeeds. "
                 "If you did not make this request, you can ignore this message and contact support."
             )
@@ -165,8 +145,9 @@ class EmailDeliveryService:
         elif template == "customer_email_changed":
             subject = "Your eShop Assistant account email was changed"
             body = (
-                "The email address associated with your eShop Assistant account has been changed. "
-                "If you did not authorize this change, contact support immediately and secure your account."
+                "The email address associated with your eShop Assistant account has "
+                "been changed. If you did not authorize this change, contact support "
+                "immediately and secure your account."
             )
             purpose = "customer email changed"
         else:
@@ -188,11 +169,15 @@ class EmailDeliveryService:
             raise EmailDeliveryDisabledError("Email delivery is disabled")
         if mode == "console":
             if self.settings.app_env not in {"local", "development", "test"}:
-                raise EmailDeliveryDisabledError("Console email delivery is prohibited outside development")
+                raise EmailDeliveryDisabledError(
+                    "Console email delivery is prohibited outside development"
+                )
             if link:
                 logger.info("Development %s link for %s: %s", purpose, payload["recipient"], link)
             else:
-                logger.info("Development %s notification prepared for %s.", purpose, payload["recipient"])
+                logger.info(
+                    "Development %s notification prepared for %s.", purpose, payload["recipient"]
+                )
             return
         self._send_smtp(message)
 
@@ -209,33 +194,3 @@ class EmailDeliveryService:
             ),
         )
         self._send_smtp(message)
-
-    # Compatibility helpers for local unit tests and any isolated maintenance code.
-    # Application flows enqueue messages transactionally and do not call these directly.
-    def send_verification_email(self, recipient: str, token: str) -> None:
-        message, purpose, link = self._render_outbox_payload(
-            {"template": "email_verification", "recipient": recipient, "token": token},
-            message_id=make_msgid(),
-        )
-        self._deliver(message, purpose=purpose, recipient=recipient, link=link)
-
-    def send_staff_invitation_email(self, recipient: str, token: str) -> None:
-        message, purpose, link = self._render_outbox_payload(
-            {"template": "staff_invitation", "recipient": recipient, "token": token},
-            message_id=make_msgid(),
-        )
-        self._deliver(message, purpose=purpose, recipient=recipient, link=link)
-
-    def send_password_reset_email(self, recipient: str, token: str) -> None:
-        message, purpose, link = self._render_outbox_payload(
-            {"template": "password_reset", "recipient": recipient, "token": token},
-            message_id=make_msgid(),
-        )
-        self._deliver(message, purpose=purpose, recipient=recipient, link=link)
-
-    def send_password_changed_notice(self, recipient: str) -> None:
-        message, purpose, link = self._render_outbox_payload(
-            {"template": "password_changed", "recipient": recipient, "token": None},
-            message_id=make_msgid(),
-        )
-        self._deliver(message, purpose=purpose, recipient=recipient, link=link)

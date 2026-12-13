@@ -64,9 +64,7 @@ class CustomerAssistantMessageResponse(BaseModel):
     daily_requests_remaining: int | None = None
     hourly_requests_remaining: int | None = None
     answer: str
-    intent: Literal[
-        "product_discovery", "product_recommendation", "faq", "order_lookup", "general"
-    ]
+    intent: Literal["product_discovery", "product_recommendation", "faq", "order_lookup", "general"]
     products: list[AssistantProductRead] = Field(default_factory=list)
     order: AssistantOrderRead | None = None
     sources: list[AssistantKnowledgeSourceRead] = Field(default_factory=list)

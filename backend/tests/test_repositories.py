@@ -71,19 +71,6 @@ def test_order_repository_requires_customer_ownership() -> None:
     assert "orders.customer_id" in rendered
 
 
-def test_base_repository_supports_composite_primary_keys() -> None:
-    from app.models.delivery import DeliveryZoneSlot
-
-    session = MagicMock()
-    session.scalars.return_value.all.return_value = []
-
-    result = BaseRepository(session, DeliveryZoneSlot).list_all(limit=10)
-
-    assert result == []
-    statement = session.scalars.call_args.args[0]
-    assert len(statement._order_by_clauses) == 2
-
-
 def test_product_repository_public_query_excludes_products_without_active_variants() -> None:
     from sqlalchemy.dialects import postgresql
 
@@ -220,6 +207,7 @@ def test_order_repository_customer_update_query_keeps_owner_predicate_and_row_lo
 
 def test_order_repository_pending_expiry_candidates_skip_locked_and_are_bounded():
     from datetime import UTC, datetime
+
     from sqlalchemy.dialects import postgresql
 
     session = MagicMock()
@@ -247,7 +235,9 @@ def test_order_repository_manager_list_applies_status_filter_and_count():
     session.scalar.return_value = 1
 
     rows, total = OrderRepository(session).list_for_manager(
-        limit=10, offset=0, status="pending",
+        limit=10,
+        offset=0,
+        status="pending",
     )
 
     assert rows == [order] and total == 1
@@ -258,36 +248,43 @@ def test_order_repository_manager_list_applies_status_filter_and_count():
 
 def test_shared_filtered_page_counts_before_loading_same_filters():
     from sqlalchemy.dialects import postgresql
+
     from app.repositories.delivery import CustomerAddressRepository
 
     session = MagicMock()
     session.scalar.return_value = 0
     session.scalars.return_value.all.return_value = []
     assert CustomerAddressRepository(session).list_for_customer(
-        user_id=17, is_default=False, offset=5, limit=3,
+        user_id=17,
+        is_default=False,
+        offset=5,
+        limit=3,
     ) == ([], 0)
-    calls = [call for call in session.mock_calls if call[0] in ('scalar', 'scalars')]
-    assert [call[0] for call in calls] == ['scalar', 'scalars']
+    calls = [call for call in session.mock_calls if call[0] in ("scalar", "scalars")]
+    assert [call[0] for call in calls] == ["scalar", "scalars"]
     count, rows = [call.args[0].compile(dialect=postgresql.dialect()) for call in calls]
-    assert str(count).split('WHERE ', 1)[1] == str(rows).split('WHERE ', 1)[1].split(' ORDER BY', 1)[0]
-    assert count.params['user_id_1'] == rows.params['user_id_1'] == 17
-    assert 'customer_addresses.is_default IS false' in str(rows)
-    assert 'customer_addresses.is_default DESC' in str(rows)
+    assert (
+        str(count).split("WHERE ", 1)[1] == str(rows).split("WHERE ", 1)[1].split(" ORDER BY", 1)[0]
+    )
+    assert count.params["user_id_1"] == rows.params["user_id_1"] == 17
+    assert "customer_addresses.is_default IS false" in str(rows)
+    assert "customer_addresses.is_default DESC" in str(rows)
 
 
 def test_knowledge_search_retains_ranking_and_bounded_limit():
     from sqlalchemy.dialects import postgresql
+
     from app.repositories.knowledge import KnowledgeArticleRepository
 
     session = MagicMock()
     session.scalars.return_value.all.return_value = []
     repository = KnowledgeArticleRepository(session)
-    for query, limit, expected in [('', 0, 1), ('rice rice milk', 99, 5)]:
+    for query, limit, expected in [("", 0, 1), ("rice rice milk", 99, 5)]:
         assert repository.search_published(query=query, limit=limit) == []
         statement = session.scalars.call_args.args[0]
         compiled = statement.compile(dialect=postgresql.dialect())
         sql = str(compiled)
-        assert 'knowledge_articles.is_published IS true' in sql
-        assert 'knowledge_articles.published_at DESC NULLS LAST' in sql
+        assert "knowledge_articles.is_published IS true" in sql
+        assert "knowledge_articles.published_at DESC NULLS LAST" in sql
         assert len(statement._order_by_clauses) == (4 if query else 3)
         assert expected == statement._limit_clause.value

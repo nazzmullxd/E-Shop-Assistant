@@ -5,8 +5,7 @@ from pathlib import Path
 
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-
-from scripts.verify_live_schema import _normal_action, _compiled_type
+from scripts.verify_live_schema import _compiled_type, _normal_action
 from sqlalchemy import BigInteger
 from sqlalchemy.dialects import postgresql
 
@@ -56,7 +55,9 @@ def test_foreign_key_delete_action_normalization() -> None:
 
 
 def test_postgresql_type_compilation_uses_postgres_dialect() -> None:
-    assert _compiled_type(BigInteger()) == BigInteger().compile(dialect=postgresql.dialect()).upper()
+    assert (
+        _compiled_type(BigInteger()) == BigInteger().compile(dialect=postgresql.dialect()).upper()
+    )
 
 
 def test_baseline_stamping_state_is_idempotent_and_refuses_other_revisions() -> None:
@@ -90,23 +91,27 @@ def test_refresh_token_history_migration_backfills_existing_session_hashes() -> 
     assert "ON CONFLICT (token_hash) DO NOTHING" in source
 
 
-def test_phase4_baseline_verification_excludes_phase6_additions() -> None:
-    from app.db.base import Base
-    import app.models  # noqa: F401
-    from scripts.verify_live_schema import PHASE6_ADDED_TABLES
+def test_baseline_verification_excludes_all_post_baseline_tables() -> None:
+    from scripts.verify_live_schema import POST_BASELINE_TABLES
 
-    assert PHASE6_ADDED_TABLES == {
+    import app.models  # noqa: F401
+    from app.db.base import Base
+
+    assert POST_BASELINE_TABLES == {
         "user_session_refresh_tokens",
         "email_verification_tokens",
         "staff_invitations",
         "auth_rate_limit_buckets",
         "email_outbox_messages",
+        "customer_email_change_requests",
+        "delivery_zone_coverages",
+        "inventory_operation_requests",
+        "checkout_requests",
+        "ai_conversations",
+        "ai_conversation_messages",
+        "customer_ai_usage",
     }
-    from scripts.verify_live_schema import PHASE7_ADDED_TABLES
-
-    assert PHASE7_ADDED_TABLES == {"customer_email_change_requests", "delivery_zone_coverages"}
-    from scripts.verify_live_schema import MVP_PART07_ADDED_TABLES
-    assert len(set(Base.metadata.tables) - PHASE6_ADDED_TABLES - PHASE7_ADDED_TABLES - MVP_PART07_ADDED_TABLES - {"inventory_operation_requests", "checkout_requests"}) == 34
+    assert len(set(Base.metadata.tables) - POST_BASELINE_TABLES) == 34
     assert len(Base.metadata.tables) == 46
 
 
@@ -227,7 +232,6 @@ def test_email_outbox_migration_downgrade_is_blocked():
         raise AssertionError("Email outbox downgrade must be blocked.")
 
 
-
 def test_customer_email_change_migration_follows_email_outbox() -> None:
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
@@ -250,7 +254,6 @@ def test_customer_email_change_migration_downgrade_is_blocked() -> None:
         assert "security evidence" in str(exc)
     else:
         raise AssertionError("Customer email-change migration downgrade must be blocked.")
-
 
 
 def test_delivery_zone_coverage_migration_is_head_and_additive() -> None:
@@ -312,7 +315,6 @@ def test_mvp_cod_checkout_migration_precedes_ai_conversations() -> None:
     assert ai_revision.down_revision == "0011_mvp_cod_checkout_requests"
 
 
-
 def test_customer_ai_conversation_migration_downgrade_is_blocked() -> None:
     path = BACKEND_ROOT / "alembic/versions/0012_customer_ai_conversations.py"
     spec = importlib.util.spec_from_file_location("customer_ai_conversation_revision", path)
@@ -324,4 +326,6 @@ def test_customer_ai_conversation_migration_downgrade_is_blocked() -> None:
     except RuntimeError as exc:
         assert "conversation" in str(exc).lower() or "privacy" in str(exc).lower()
     else:
-        raise AssertionError("Conversation transcripts and usage evidence require reviewed retention handling.")
+        raise AssertionError(
+            "Conversation transcripts and usage evidence require reviewed retention handling."
+        )

@@ -9,12 +9,10 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from app.dependencies.authentication import get_current_principal
-from app.dependencies.services import get_customer_cart_service, get_session_service
-from app.models.commerce import Cart, CartItem
-from app.schemas.cart_coupon_contracts import CartItemUpsertRequest, CartRead
+from app.dependencies import get_current_principal, get_customer_cart_service, get_session_service
+from app.errors import BusinessConflictError, ResourceNotFoundError
+from app.schemas.cart import CartItemUpsertRequest, CartRead
 from app.services.customer_cart import CustomerCartService
-from app.services.errors import BusinessConflictError, ResourceNotFoundError
 
 
 def principal(user_id=31, role="customer"):
@@ -23,10 +21,16 @@ def principal(user_id=31, role="customer"):
 
 def variant(variant_id=91, *, price="19.99", fractional=False, active=True, category_active=True):
     return SimpleNamespace(
-        id=variant_id, product_id=4, variant_name="1 unit", unit_code="piece",
-        allow_fractional_quantity=fractional, is_active=active, price=Decimal(price),
-        product=SimpleNamespace(id=4, name="Rice", is_active=True,
-                                category=SimpleNamespace(is_active=category_active)),
+        id=variant_id,
+        product_id=4,
+        variant_name="1 unit",
+        unit_code="piece",
+        allow_fractional_quantity=fractional,
+        is_active=active,
+        price=Decimal(price),
+        product=SimpleNamespace(
+            id=4, name="Rice", is_active=True, category=SimpleNamespace(is_active=category_active)
+        ),
     )
 
 
@@ -50,15 +54,23 @@ class FakeCartRepository:
 
     def create(self, user_id):
         self.calls.append(("create", user_id))
-        self.cart = SimpleNamespace(id=200, user_id=user_id, status="active", items=[], updated_at=None)
+        self.cart = SimpleNamespace(
+            id=200, user_id=user_id, status="active", items=[], updated_at=None
+        )
         return self.cart
 
     def add_line(self, cart, variant_obj, quantity):
         self.calls.append(("add", variant_obj.id, quantity))
-        cart.items.append(SimpleNamespace(
-            id=len(cart.items) + 1, variant_id=variant_obj.id,
-            variant=variant_obj, quantity=quantity, created_at=datetime.now(UTC), updated_at=None,
-        ))
+        cart.items.append(
+            SimpleNamespace(
+                id=len(cart.items) + 1,
+                variant_id=variant_obj.id,
+                variant=variant_obj,
+                quantity=quantity,
+                created_at=datetime.now(UTC),
+                updated_at=None,
+            )
+        )
 
     def set_quantity(self, line, quantity):
         self.calls.append(("set", line.variant_id, quantity))
@@ -117,8 +129,9 @@ def test_get_empty_is_ephemeral_read_only():
 
 def test_first_put_creates_and_prices_with_server_variant_only():
     cart, uow = service()
-    result = cart.set_item(principal=principal(), variant_id=91,
-                           payload=CartItemUpsertRequest(quantity="2"))
+    result = cart.set_item(
+        principal=principal(), variant_id=91, payload=CartItemUpsertRequest(quantity="2")
+    )
     assert result.cart_id == 200
     assert result.items[0].line_total == Decimal("39.98")
     assert result.subtotal_amount == Decimal("39.98")
@@ -132,8 +145,9 @@ def test_first_put_creates_and_prices_with_server_variant_only():
 def test_absolute_put_is_retry_safe_and_does_not_add_another_line():
     cart, uow = service()
     for _ in range(3):
-        r = cart.set_item(principal=principal(), variant_id=91,
-                          payload=CartItemUpsertRequest(quantity="2.000"))
+        r = cart.set_item(
+            principal=principal(), variant_id=91, payload=CartItemUpsertRequest(quantity="2.000")
+        )
     assert r.items[0].quantity == 2 and len(uow.carts.cart.items) == 1
     assert len([c for c in uow.carts.calls if c[0] == "add"]) == 1
     assert len(uow.audit_events) == 1
@@ -142,11 +156,13 @@ def test_absolute_put_is_retry_safe_and_does_not_add_another_line():
 def test_fractional_rule_and_accurate_money_rounding():
     cart, uow = service()
     with pytest.raises(BusinessConflictError):
-        cart.set_item(principal=principal(), variant_id=91,
-                      payload=CartItemUpsertRequest(quantity="0.500"))
+        cart.set_item(
+            principal=principal(), variant_id=91, payload=CartItemUpsertRequest(quantity="0.500")
+        )
     assert uow.carts.cart is None and uow.rollback_count == 1
-    result = cart.set_item(principal=principal(), variant_id=92,
-                           payload=CartItemUpsertRequest(quantity="0.500"))
+    result = cart.set_item(
+        principal=principal(), variant_id=92, payload=CartItemUpsertRequest(quantity="0.500")
+    )
     assert result.subtotal_amount == Decimal("1.00")
 
 
@@ -154,19 +170,20 @@ def test_inactive_variants_rejected_without_cart_creation():
     cart, uow = service()
     uow.carts.variants[91] = variant(active=False)
     with pytest.raises(BusinessConflictError):
-        cart.set_item(principal=principal(), variant_id=91,
-                      payload=CartItemUpsertRequest(quantity=1))
+        cart.set_item(
+            principal=principal(), variant_id=91, payload=CartItemUpsertRequest(quantity=1)
+        )
     assert uow.carts.cart is None
     uow.carts.variants[91] = variant(category_active=False)
     with pytest.raises(BusinessConflictError):
-        cart.set_item(principal=principal(), variant_id=91,
-                      payload=CartItemUpsertRequest(quantity=1))
+        cart.set_item(
+            principal=principal(), variant_id=91, payload=CartItemUpsertRequest(quantity=1)
+        )
 
 
 def test_quantity_and_stock_status_are_recomputed_for_existing_cart():
     cart, uow = service()
-    cart.set_item(principal=principal(), variant_id=91,
-                  payload=CartItemUpsertRequest(quantity="2"))
+    cart.set_item(principal=principal(), variant_id=91, payload=CartItemUpsertRequest(quantity="2"))
     uow.carts.available[91] = Decimal("1")
     current = cart.get_cart(principal=principal())
     assert current.items[0].availability == "insufficient_stock"
@@ -182,8 +199,7 @@ def test_remove_repeat_safe_and_clear_does_not_create_cart():
     cart.delete_item(principal=principal(), variant_id=91)
     cart.clear_cart(principal=principal())
     assert uow.carts.cart is None
-    cart.set_item(principal=principal(), variant_id=91,
-                  payload=CartItemUpsertRequest(quantity=2))
+    cart.set_item(principal=principal(), variant_id=91, payload=CartItemUpsertRequest(quantity=2))
     assert cart.delete_item(principal=principal(), variant_id=91).items == []
     assert cart.delete_item(principal=principal(), variant_id=91).items == []
     assert cart.clear_cart(principal=principal()).items == []
@@ -203,8 +219,9 @@ def test_no_cart_access_for_staff_and_inactive_users():
 
 def test_other_customer_cart_not_selected():
     cart, uow = service()
-    cart.set_item(principal=principal(user_id=31), variant_id=91,
-                  payload=CartItemUpsertRequest(quantity=1))
+    cart.set_item(
+        principal=principal(user_id=31), variant_id=91, payload=CartItemUpsertRequest(quantity=1)
+    )
     # A correct repository always scopes the active-cart query by user ID.
     assert ("get_active", 31, True) in uow.carts.calls
     assert ("get_active", 31, False) not in uow.carts.calls
@@ -213,8 +230,9 @@ def test_other_customer_cart_not_selected():
 def test_missing_variant_404_and_no_create():
     cart, uow = service()
     with pytest.raises(ResourceNotFoundError):
-        cart.set_item(principal=principal(), variant_id=999,
-                      payload=CartItemUpsertRequest(quantity=1))
+        cart.set_item(
+            principal=principal(), variant_id=999, payload=CartItemUpsertRequest(quantity=1)
+        )
     assert uow.carts.cart is None
 
 
@@ -260,7 +278,12 @@ def test_api_all_four_routes_private_headers_and_principal(app):
     assert [r.status_code for r in responses] == [200, 200, 200, 200]
     assert all(r.headers.get("cache-control") == "private, no-store" for r in responses)
     assert all("cart_id" in r.json() for r in responses)
-    assert fake.actions == [("get",31), ("put",31,91,Decimal("2")), ("delete",31,91), ("clear",31)]
+    assert fake.actions == [
+        ("get", 31),
+        ("put", 31, 91, Decimal("2")),
+        ("delete", 31, 91),
+        ("clear", 31),
+    ]
     app.dependency_overrides.clear()
 
 
@@ -269,17 +292,26 @@ def test_http_staff_role_cannot_access_cart(app, role):
     fake = StubService()
     setup_auth(app, fake, role)
     with TestClient(app) as client:
-        responses = [client.get("/api/v1/customers/me/cart"),
-                     client.put("/api/v1/customers/me/cart/items/91", json={"quantity":"1"}),
-                     client.delete("/api/v1/customers/me/cart/items/91"),
-                     client.delete("/api/v1/customers/me/cart/items")]
+        responses = [
+            client.get("/api/v1/customers/me/cart"),
+            client.put("/api/v1/customers/me/cart/items/91", json={"quantity": "1"}),
+            client.delete("/api/v1/customers/me/cart/items/91"),
+            client.delete("/api/v1/customers/me/cart/items"),
+        ]
     assert all(r.status_code == 403 for r in responses)
     assert fake.actions == []
     app.dependency_overrides.clear()
 
 
-@pytest.mark.parametrize("body", [{"quantity": "1", "user_id": 999}, {"quantity": 0.5},
-                                    {"quantity": "-1"}, {"quantity": "1", "unit_price":"0"}])
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"quantity": "1", "user_id": 999},
+        {"quantity": 0.5},
+        {"quantity": "-1"},
+        {"quantity": "1", "unit_price": "0"},
+    ],
+)
 def test_http_rejects_injected_or_invalid_cart_payload(app, body):
     fake = StubService()
     setup_auth(app, fake)

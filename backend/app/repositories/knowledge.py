@@ -1,4 +1,4 @@
-"""Read-only repository for published customer-facing knowledge articles."""
+"""Published and administrative knowledge-article queries."""
 
 from __future__ import annotations
 
@@ -31,8 +31,24 @@ class KnowledgeArticleRepository(BaseRepository[KnowledgeArticle]):
                 predicates.append(match)
                 score_parts.append(case((match, 1), else_=0))
             statement = statement.where(or_(*predicates)).order_by(sum(score_parts).desc())
-        return list(self.session.scalars(statement.order_by(
-            KnowledgeArticle.published_at.desc().nullslast(),
-            KnowledgeArticle.updated_at.desc(),
-            KnowledgeArticle.id.desc(),
-        ).limit(max(1, min(limit, 5)))).all())
+        return list(
+            self.session.scalars(
+                statement.order_by(
+                    KnowledgeArticle.published_at.desc().nullslast(),
+                    KnowledgeArticle.updated_at.desc(),
+                    KnowledgeArticle.id.desc(),
+                ).limit(max(1, min(limit, 5)))
+            ).all()
+        )
+
+    def page(self, *, limit: int, offset: int):
+        return self._filtered_page(
+            limit=limit,
+            offset=offset,
+            order_by=(KnowledgeArticle.updated_at.desc(), KnowledgeArticle.id.desc()),
+        )
+
+    def get_for_update(self, article_id: int) -> KnowledgeArticle | None:
+        return self.session.scalar(
+            select(KnowledgeArticle).where(KnowledgeArticle.id == article_id).with_for_update()
+        )

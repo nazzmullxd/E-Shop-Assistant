@@ -1,4 +1,5 @@
 """Legacy images with no primary must gain one when media is uploaded."""
+
 from __future__ import annotations
 
 from test_image_service import IMAGE, item, principal, setup

@@ -8,17 +8,28 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from app.dependencies.authentication import get_current_principal
-from app.dependencies.services import get_customer_address_service, get_session_service
-from app.services.errors import ResourceNotFoundError
+from app.dependencies import (
+    get_current_principal,
+    get_customer_address_service,
+    get_session_service,
+)
+from app.errors import ResourceNotFoundError
 
 
 def sample_address(address_id=41):
     return SimpleNamespace(
-        id=address_id, user_id=17, label="Home", recipient_name="Amina Rahman",
-        phone="+8801700000000", address_line1="House 12, Road 4",
-        address_line2=None, area="Uttara", city="Dhaka", postal_code="1230",
-        delivery_instructions=None, is_default=True,
+        id=address_id,
+        user_id=17,
+        label="Home",
+        recipient_name="Amina Rahman",
+        phone="+8801700000000",
+        address_line1="House 12, Road 4",
+        address_line2=None,
+        area="Uttara",
+        city="Dhaka",
+        postal_code="1230",
+        delivery_instructions=None,
+        is_default=True,
         created_at=datetime(2026, 11, 18, tzinfo=UTC),
         updated_at=datetime(2026, 11, 18, tzinfo=UTC),
     )
@@ -53,8 +64,12 @@ def setup_auth(app, service, *, role="customer"):
 
 def payload():
     return {
-        "label": "Home", "recipient_name": "Amina Rahman", "phone": "+8801700000000",
-        "address_line1": "House 12, Road 4", "city": "Dhaka", "area": "Uttara",
+        "label": "Home",
+        "recipient_name": "Amina Rahman",
+        "phone": "+8801700000000",
+        "address_line1": "House 12, Road 4",
+        "city": "Dhaka",
+        "area": "Uttara",
     }
 
 
@@ -96,14 +111,17 @@ def test_staff_cannot_create_or_update(app, role):
     app.dependency_overrides.clear()
 
 
-@pytest.mark.parametrize("method,path,data", [
-    ("post", "/api/v1/customers/me/addresses", {**payload(), "user_id": 55}),
-    ("post", "/api/v1/customers/me/addresses", {**payload(), "role": "manager"}),
-    ("post", "/api/v1/customers/me/addresses", {**payload(), "phone": "invalid"}),
-    ("patch", "/api/v1/customers/me/addresses/41", {}),
-    ("patch", "/api/v1/customers/me/addresses/41", {"is_default": True}),
-    ("patch", "/api/v1/customers/me/addresses/41", {"city": None}),
-])
+@pytest.mark.parametrize(
+    "method,path,data",
+    [
+        ("post", "/api/v1/customers/me/addresses", {**payload(), "user_id": 55}),
+        ("post", "/api/v1/customers/me/addresses", {**payload(), "role": "manager"}),
+        ("post", "/api/v1/customers/me/addresses", {**payload(), "phone": "invalid"}),
+        ("patch", "/api/v1/customers/me/addresses/41", {}),
+        ("patch", "/api/v1/customers/me/addresses/41", {"is_default": True}),
+        ("patch", "/api/v1/customers/me/addresses/41", {"city": None}),
+    ],
+)
 def test_reject_invalid_or_privileged_fields(app, method, path, data):
     service = FakeService()
     setup_auth(app, service)

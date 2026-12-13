@@ -18,9 +18,12 @@ class CartRepository:
 
     @staticmethod
     def _items_option():
-        return selectinload(Cart.items).selectinload(CartItem.variant).selectinload(
-            ProductVariant.product
-        ).selectinload(Product.category)
+        return (
+            selectinload(Cart.items)
+            .selectinload(CartItem.variant)
+            .selectinload(ProductVariant.product)
+            .selectinload(Product.category)
+        )
 
     def get_active(self, user_id: int, *, for_update: bool = False) -> Cart | None:
         statement = (
@@ -34,9 +37,9 @@ class CartRepository:
 
     def get_variant(self, variant_id: int) -> ProductVariant | None:
         return self.session.scalar(
-            select(ProductVariant).where(ProductVariant.id == variant_id).options(
-                selectinload(ProductVariant.product).selectinload(Product.category)
-            )
+            select(ProductVariant)
+            .where(ProductVariant.id == variant_id)
+            .options(selectinload(ProductVariant.product).selectinload(Product.category))
         )
 
     def get_available_quantities(self, variant_ids: list[int]) -> dict[int, Decimal]:
@@ -46,7 +49,10 @@ class CartRepository:
             VariantInventoryAvailability.variant_id,
             VariantInventoryAvailability.available_quantity,
         ).where(VariantInventoryAvailability.variant_id.in_(variant_ids))
-        return {int(variant_id): Decimal(quantity) for variant_id, quantity in self.session.execute(statement)}
+        return {
+            int(variant_id): Decimal(quantity)
+            for variant_id, quantity in self.session.execute(statement)
+        }
 
     def create(self, user_id: int) -> Cart:
         cart = Cart(user_id=user_id, status="active", items=[])

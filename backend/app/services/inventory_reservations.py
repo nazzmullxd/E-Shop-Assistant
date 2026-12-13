@@ -1,22 +1,24 @@
-"""Internal order-item reservations and FEFO allocation primitives (Phase 9.4).
+"""Internal order-item reservations and FEFO allocation primitives.
 
 No customer/staff HTTP routes: trusted checkout and order-state services invoke this
 with a shared SqlAlchemyUnitOfWork and must commit once for the *entire* order.
 Reservation creation and release do not physically change batch quantity; only
 consumption appends order-linked sale movements and durable allocations.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
 from decimal import Decimal
 
 from app.db.unit_of_work import SqlAlchemyUnitOfWork
+from app.errors import BusinessConflictError, ResourceNotFoundError
 from app.models.audit import AuditLog
 from app.models.inventory import InventoryMovement, InventoryReservation, OrderItemBatch
 from app.schemas.inventory_contracts import (
-    ReservationCloseCommand, StockReservationCommand,
+    ReservationCloseCommand,
+    StockReservationCommand,
 )
-from app.services.errors import BusinessConflictError, ResourceNotFoundError
 from app.services.inventory_common import check_quantity_unit
 
 
@@ -85,18 +87,29 @@ class InventoryReservationService:
         return held
 
     def _check_sellable(self, batch, *, today, variant) -> bool:
-        return (batch.status == "available" and batch.remaining_quantity > 0
-                and (batch.expiry_date is None or batch.expiry_date >= today)
-                and (not variant.product.requires_expiry_tracking or batch.expiry_date is not None))
+        return (
+            batch.status == "available"
+            and batch.remaining_quantity > 0
+            and (batch.expiry_date is None or batch.expiry_date >= today)
+            and (not variant.product.requires_expiry_tracking or batch.expiry_date is not None)
+        )
 
     def _audit(self, action: str, order_item_id: int, *, order_id: int, count: int):
         # No personal/address/payment information, reasons or request bodies in audit.
-        self.uow.audit_logs.add(AuditLog(
-            actor_user_id=None, entity_type="order_item", entity_id=str(order_item_id),
-            action=action, before_data=None,
-            after_data={"order_id": order_id, "order_item_id": order_item_id,
-                        "reservation_count": count},
-        ))
+        self.uow.audit_logs.add(
+            AuditLog(
+                actor_user_id=None,
+                entity_type="order_item",
+                entity_id=str(order_item_id),
+                action=action,
+                before_data=None,
+                after_data={
+                    "order_id": order_id,
+                    "order_item_id": order_item_id,
+                    "reservation_count": count,
+                },
+            )
+        )
 
     def reserve(self, command: StockReservationCommand) -> ReservationOutcome:
         item, order, variant = self._item_context(command.order_item_id)
@@ -107,7 +120,9 @@ class InventoryReservationService:
         quantity = Decimal(command.quantity)
         check_quantity_unit(quantity, variant.allow_fractional_quantity)
         if quantity != Decimal(item.quantity):
-            raise BusinessConflictError("Reservation must match the order item's immutable quantity.")
+            raise BusinessConflictError(
+                "Reservation must match the order item's immutable quantity."
+            )
         now = self.writes.db_now()
         today = self.writes.db_today()
         if command.expires_at <= now:
@@ -118,11 +133,19 @@ class InventoryReservationService:
         if prior:
             self._lock_batches([r.batch_id for r in prior], variant.id)
             locked = self.repo.lock_item_reservations(item.id)
-            if (all(r.status == "reserved" and r.expires_at == command.expires_at
-                    and r.expires_at > now for r in locked)
-                    and sum((Decimal(r.reserved_quantity) for r in locked), Decimal(0)) == quantity):
+            if (
+                all(
+                    r.status == "reserved"
+                    and r.expires_at == command.expires_at
+                    and r.expires_at > now
+                    for r in locked
+                )
+                and sum((Decimal(r.reserved_quantity) for r in locked), Decimal(0)) == quantity
+            ):
                 return ReservationOutcome(item.id, tuple(locked), False)
-            raise BusinessConflictError("Order item already has a reservation lifecycle; cannot reserve twice.")
+            raise BusinessConflictError(
+                "Order item already has a reservation lifecycle; cannot reserve twice."
+            )
         if self.repo.item_allocations(item.id):
             raise BusinessConflictError("Order item has already consumed inventory.")
 
@@ -145,13 +168,19 @@ class InventoryReservationService:
             if remaining == 0:
                 break
         if remaining != 0:
-            raise BusinessConflictError("Not enough unreserved, sellable stock to reserve the order item.")
+            raise BusinessConflictError(
+                "Not enough unreserved, sellable stock to reserve the order item."
+            )
 
         results = []
         for batch, selected in plan:
             hold = InventoryReservation(
-                order_item_id=item.id, variant_id=variant.id, batch_id=batch.id,
-                reserved_quantity=selected, status="reserved", expires_at=command.expires_at,
+                order_item_id=item.id,
+                variant_id=variant.id,
+                batch_id=batch.id,
+                reserved_quantity=selected,
+                status="reserved",
+                expires_at=command.expires_at,
             )
             self.repo.add(hold)
             results.append(hold)
@@ -166,7 +195,9 @@ class InventoryReservationService:
             raise ResourceNotFoundError("Inventory reservations")
         batches = self._lock_batches([r.batch_id for r in preliminary], variant.id)
         reservations = self.repo.lock_item_reservations(item.id)
-        if len(reservations) != len(preliminary) or {r.id for r in reservations} != {r.id for r in preliminary}:
+        if len(reservations) != len(preliminary) or {r.id for r in reservations} != {
+            r.id for r in preliminary
+        }:
             raise BusinessConflictError("Reservation set changed during the operation.")
         return item, order, variant, batches, reservations
 
@@ -174,7 +205,9 @@ class InventoryReservationService:
         item, order, variant, batches, rows = self._load_for_transition(order_item_id)
         if all(r.status == "consumed" for r in rows):
             # Never deduct again. Allocations and movements were persisted on first consume.
-            return ConsumptionOutcome(item.id, tuple(rows), (), tuple(self.repo.item_allocations(item.id)), False)
+            return ConsumptionOutcome(
+                item.id, tuple(rows), (), tuple(self.repo.item_allocations(item.id)), False
+            )
         if any(r.status != "reserved" for r in rows):
             raise BusinessConflictError("Order item reservations are not all active.")
         if order.status not in ("confirmed", "processing", "packed", "out_for_delivery"):
@@ -189,7 +222,9 @@ class InventoryReservationService:
         for r in rows:
             batch = batches[r.batch_id]
             if r.expires_at <= now or not self._check_sellable(batch, today=today, variant=variant):
-                raise BusinessConflictError("One or more reservations expired or became unsellable.")
+                raise BusinessConflictError(
+                    "One or more reservations expired or became unsellable."
+                )
             if self._held(batch) < Decimal(r.reserved_quantity):
                 raise BusinessConflictError("Reservation stock cannot be reconciled.")
 
@@ -201,13 +236,19 @@ class InventoryReservationService:
             batch.remaining_quantity = Decimal(batch.remaining_quantity) - amount
             self._mark_closed((r,), "consumed", now)
             movement = InventoryMovement(
-                variant_id=variant.id, batch_id=batch.id, movement_type="sale",
-                quantity_delta=-amount, quantity_after=batch.remaining_quantity,
-                order_id=order.id, order_item_id=item.id,
+                variant_id=variant.id,
+                batch_id=batch.id,
+                movement_type="sale",
+                quantity_delta=-amount,
+                quantity_after=batch.remaining_quantity,
+                order_id=order.id,
+                order_item_id=item.id,
             )
             allocation = OrderItemBatch(
-                order_item_id=item.id, variant_id=variant.id,
-                batch_id=batch.id, allocated_quantity=amount,
+                order_item_id=item.id,
+                variant_id=variant.id,
+                batch_id=batch.id,
+                allocated_quantity=amount,
             )
             self.repo.add(movement)
             self.repo.add(allocation)
@@ -229,8 +270,11 @@ class InventoryReservationService:
         if all(r.status == status for r in rows):
             return ReservationOutcome(item.id, tuple(rows), False)
         if any(r.status != "reserved" for r in rows):
-            raise BusinessConflictError("Cannot release an already-consumed or mixed-state reservation set."
-                                        if status == "released" else "Cannot expire mixed-state reservations.")
+            raise BusinessConflictError(
+                "Cannot release an already-consumed or mixed-state reservation set."
+                if status == "released"
+                else "Cannot expire mixed-state reservations."
+            )
         if status == "released" and order.status == "delivered":
             raise BusinessConflictError("Delivered order reservations cannot be released.")
         now = self.writes.db_now()
@@ -280,16 +324,22 @@ class InventoryReservationService:
                 continue  # another checkout/worker finished this item
             if any(r.status != "reserved" for r in rows):
                 raise BusinessConflictError(
-                    "Mixed reservation states require reconciliation before expiry.")
+                    "Mixed reservation states require reconciliation before expiry."
+                )
             if any(r.expires_at > now for r in rows):
                 continue  # do not partially expire a split order item
             self._mark_closed(rows, "expired", now)
             closed += len(rows)
         if closed:
             self.uow.flush()
-            self.uow.audit_logs.add(AuditLog(
-                actor_user_id=None, entity_type="inventory_reservation", entity_id="0",
-                action="inventory.reservation.expiry_sweep", before_data=None,
-                after_data={"expired_count": closed},
-            ))
+            self.uow.audit_logs.add(
+                AuditLog(
+                    actor_user_id=None,
+                    entity_type="inventory_reservation",
+                    entity_id="0",
+                    action="inventory.reservation.expiry_sweep",
+                    before_data=None,
+                    after_data={"expired_count": closed},
+                )
+            )
         return closed

@@ -6,15 +6,15 @@
     "node": ">=22.13.0 <23"
   },
   "scripts": {
-    "predev": "node scripts/prepare-public.mjs",
-    "prebuild": "node scripts/prepare-public.mjs",
     "dev": "next dev -H localhost -p 3000",
     "build": "next build",
     "start": "next start -H 0.0.0.0 -p 3000",
     "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
-    "check": "npm run lint && npm run typecheck && npm run test && npm run build",
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm run test && npm run build",
     "typecheck:contracts": "tsc -p tsconfig.contracts.json"
   },
   "dependencies": {
@@ -28,6 +28,7 @@
     "@types/react-dom": "19.2.0",
     "eslint": "9.39.3",
     "eslint-config-next": "16.4.6",
+    "prettier": "3.6.2",
     "typescript": "5.9.3"
   }
 }

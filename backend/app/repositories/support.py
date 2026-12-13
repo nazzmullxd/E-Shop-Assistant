@@ -1,7 +1,7 @@
-"""Scoped support and knowledge queries with deterministic paging."""
+"""Scoped support queries with deterministic paging."""
+
 from sqlalchemy import func, select
 
-from app.models.ai import KnowledgeArticle
 from app.models.support import SupportTicket, TicketMessage
 from app.repositories.base import BaseRepository
 
@@ -17,7 +17,9 @@ class SupportRepository(BaseRepository[SupportTicket]):
         if status is not None:
             filters.append(SupportTicket.status == status)
         return self._filtered_page(
-            *filters, limit=limit, offset=offset,
+            *filters,
+            limit=limit,
+            offset=offset,
             order_by=(SupportTicket.updated_at.desc(), SupportTicket.id.desc()),
         )
 
@@ -33,17 +35,17 @@ class SupportRepository(BaseRepository[SupportTicket]):
         filters = [TicketMessage.ticket_id == ticket_id]
         if not staff:
             filters.append(TicketMessage.visibility == "public")
-        total = int(self.session.scalar(select(func.count()).select_from(TicketMessage).where(*filters)) or 0)
-        query = select(TicketMessage).where(*filters).order_by(
-            TicketMessage.created_at.desc(), TicketMessage.id.desc(),
-        ).limit(100)
+        total = int(
+            self.session.scalar(select(func.count()).select_from(TicketMessage).where(*filters))
+            or 0
+        )
+        query = (
+            select(TicketMessage)
+            .where(*filters)
+            .order_by(
+                TicketMessage.created_at.desc(),
+                TicketMessage.id.desc(),
+            )
+            .limit(100)
+        )
         return list(reversed(list(self.session.scalars(query)))), total
-
-
-class KnowledgeManagementRepository(BaseRepository[KnowledgeArticle]):
-    def __init__(self, session):
-        super().__init__(session, KnowledgeArticle)
-
-    def page(self, *, limit, offset):
-        return self._filtered_page(limit=limit, offset=offset,
-                                   order_by=(KnowledgeArticle.updated_at.desc(), KnowledgeArticle.id.desc()))

@@ -5,13 +5,15 @@ from __future__ import annotations
 import argparse
 import logging
 
-from app.core.config import get_settings
+from app.config import get_settings
 from app.db.session import dispose_engine, get_session_factory
 from app.workers.email_outbox import EmailOutboxWorker
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Process encrypted eShop Assistant email outbox messages")
+    parser = argparse.ArgumentParser(
+        description="Process encrypted eShop Assistant email outbox messages"
+    )
     parser.add_argument("--once", action="store_true", help="Process one batch and exit")
     parser.add_argument("--batch-size", type=int, help="Override the configured batch size")
     parser.add_argument("--poll-seconds", type=float, help="Override idle polling interval")
@@ -32,7 +34,10 @@ def main() -> int:
         if args.once:
             result = worker.process_batch()
             logging.getLogger(__name__).info(
-                "Email outbox one-shot complete; claimed=%s sent=%s retried=%s dead=%s lease_lost=%s",
+                (
+                    "Email outbox one-shot complete; claimed=%s sent=%s retried=%s "
+                    "dead=%s lease_lost=%s"
+                ),
                 result.claimed,
                 result.sent,
                 result.retried,

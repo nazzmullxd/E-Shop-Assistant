@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+
 import pytest
 
 from app.services.delivery_serviceability import (
-    DeliveryServiceabilityResolver, normalize_locality, normalize_postal_code,
+    DeliveryServiceabilityResolver,
+    normalize_locality,
+    normalize_postal_code,
 )
 
 
@@ -26,24 +29,29 @@ class FakeCoverage:
 
     def list_active_for_city(self, *, city_key):
         self.city_calls.append(city_key)
-        return [(r, z) for r, z in self.rows if r.city_key == city_key and r.is_active and z.is_active]
+        return [
+            (r, z) for r, z in self.rows if r.city_key == city_key and r.is_active and z.is_active
+        ]
 
     def has_any_active_coverage(self):
         self.configured_calls += 1
-        return (bool(self.rows) if self.active_count is None else self.active_count > 0)
+        return bool(self.rows) if self.active_count is None else self.active_count > 0
 
 
 def check(repo, *, city="Dhaka", area="Uttara", postal_code="1230"):
     return DeliveryServiceabilityResolver(repo).check(city=city, area=area, postal_code=postal_code)
 
 
-@pytest.mark.parametrize("raw,expected", [
-    ("  DHAKA  ", "dhaka"),
-    ("Dhaka\tNorth", "dhaka north"),
-    ("ＤＨＡＫＡ", "dhaka"),
-    (None, None),
-    (" \t ", None),
-])
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("  DHAKA  ", "dhaka"),
+        ("Dhaka\tNorth", "dhaka north"),
+        ("ＤＨＡＫＡ", "dhaka"),
+        (None, None),
+        (" \t ", None),
+    ],
+)
 def test_locality_normalization(raw, expected):
     assert normalize_locality(raw) == expected
 
@@ -84,7 +92,9 @@ def test_empty_configuration_is_distinct_from_outside_coverage():
 
 def test_more_specific_rule_takes_precedence_over_city_only_and_single_fields():
     repo = FakeCoverage(
-        rule(1), rule(2, area="uttara"), rule(3, postal="1230"),
+        rule(1),
+        rule(2, area="uttara"),
+        rule(3, postal="1230"),
         rule(4, area="uttara", postal="1230"),
     )
     assert check(repo).zone_id == 4

@@ -1,16 +1,24 @@
 """Customer and manager order and COD checkout API contracts."""
 
 from __future__ import annotations
+
 from datetime import datetime
 from decimal import Decimal
 from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
 from app.schemas.catalog import PaginationMeta
 
-
 OrderStatusFilter = Literal[
-    "pending", "confirmed", "processing", "packed", "out_for_delivery",
-    "delivered", "cancelled", "failed_delivery",
+    "pending",
+    "confirmed",
+    "processing",
+    "packed",
+    "out_for_delivery",
+    "delivered",
+    "cancelled",
+    "failed_delivery",
 ]
 ManagerOrderStatus = Literal["confirmed", "processing", "packed", "out_for_delivery", "delivered"]
 
@@ -129,7 +137,7 @@ class ManagerOrderStatusUpdateRequest(BaseModel):
         return normalized or None
 
     @model_validator(mode="after")
-    def validate_cod_collection(self) -> "ManagerOrderStatusUpdateRequest":
+    def validate_cod_collection(self) -> ManagerOrderStatusUpdateRequest:
         if self.status == "delivered" and not self.cod_cash_collected:
             raise ValueError("Confirm COD cash collection before marking the order delivered.")
         if self.status != "delivered" and self.cod_cash_collected:
@@ -164,6 +172,7 @@ class CODCheckoutRequest(BaseModel):
         value = value.strip()
         return value or None
 
+
 class CheckoutOrderItemRead(BaseModel):
     model_config = ConfigDict(extra="forbid")
     product_name: str
@@ -173,6 +182,7 @@ class CheckoutOrderItemRead(BaseModel):
     unit_code: str
     unit_price: Decimal
     line_total: Decimal
+
 
 class CODCheckoutResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")

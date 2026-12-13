@@ -1,4 +1,5 @@
 """Phase 9.3 offline service contract, permissions, invariants and retries."""
+
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
@@ -7,8 +8,9 @@ from types import SimpleNamespace
 
 import pytest
 from sqlalchemy.exc import IntegrityError
-from app.core.exceptions import AppError
-from app.schemas.inventory_contracts import StockAdjustmentRequest, BatchStatusChangeRequest
+
+from app.errors import AppError
+from app.schemas.inventory_contracts import BatchStatusChangeRequest, StockAdjustmentRequest
 from app.services.inventory_writes import InventoryWriteService, adjustment_digest
 
 NOW = datetime(2026, 11, 19, tzinfo=UTC)
@@ -16,11 +18,24 @@ NOW = datetime(2026, 11, 19, tzinfo=UTC)
 
 class Writer:
     def __init__(self):
-        self.variant = SimpleNamespace(id=8, is_active=True, allow_fractional_quantity=False,
-                                       product=SimpleNamespace(requires_expiry_tracking=False))
-        self.batch = SimpleNamespace(id=70, variant_id=8, batch_code="LOT-A", received_quantity=Decimal("10"),
-                                     remaining_quantity=Decimal("10"), received_at=NOW, created_at=NOW,
-                                     expiry_date=date(2026, 12, 1), status="available", supplier_reference=None)
+        self.variant = SimpleNamespace(
+            id=8,
+            is_active=True,
+            allow_fractional_quantity=False,
+            product=SimpleNamespace(requires_expiry_tracking=False),
+        )
+        self.batch = SimpleNamespace(
+            id=70,
+            variant_id=8,
+            batch_code="LOT-A",
+            received_quantity=Decimal("10"),
+            remaining_quantity=Decimal("10"),
+            received_at=NOW,
+            created_at=NOW,
+            expiry_date=date(2026, 12, 1),
+            status="available",
+            supplier_reference=None,
+        )
         self.reserved = Decimal("0")
         self.operations = {}
         self.created_operations = []
@@ -103,14 +118,19 @@ def who(actor=31):
 
 def change(uow, status, reason="Quality assessment"):
     return InventoryWriteService(uow).change_status(
-        principal=who(), batch_id=70, payload=BatchStatusChangeRequest(status=status, reason=reason))
+        principal=who(), batch_id=70, payload=BatchStatusChangeRequest(status=status, reason=reason)
+    )
 
 
-def adjust(uow, kind="adjustment_out", qty="2", key="adjust-key-0001", reason="Count correction", batch=70):
+def adjust(
+    uow, kind="adjustment_out", qty="2", key="adjust-key-0001", reason="Count correction", batch=70
+):
     return InventoryWriteService(uow).adjust(
-        principal=who(), batch_id=batch,
+        principal=who(),
+        batch_id=batch,
         payload=StockAdjustmentRequest(movement_type=kind, quantity=qty, reason=reason),
-        idempotency_key=key)
+        idempotency_key=key,
+    )
 
 
 def conflict(fn, code=409):
@@ -135,7 +155,9 @@ def test_outbound_correction_has_negative_ledger_audit_idempotency_and_single_co
     assert uow.audits[0].after_data["movement_type"] == "adjustment_out"
     assert "reason" not in uow.audits[0].after_data
     actions = uow.inventory_writes.actions
-    assert actions.index("variant_lock") < actions.index("batch_lock") < actions.index("reserve_sum")
+    assert (
+        actions.index("variant_lock") < actions.index("batch_lock") < actions.index("reserve_sum")
+    )
 
 
 def test_positive_correction_increases_book_capacity_and_balance():
@@ -147,8 +169,9 @@ def test_positive_correction_increases_book_capacity_and_balance():
     assert result.movement.quantity_after == Decimal("13")
 
 
-@pytest.mark.parametrize("kind,delta", [("damage", Decimal("-2")),
-                                        ("adjustment_out", Decimal("-2"))])
+@pytest.mark.parametrize(
+    "kind,delta", [("damage", Decimal("-2")), ("adjustment_out", Decimal("-2"))]
+)
 def test_negative_correction_kinds(kind, delta):
     uow = UOW()
     assert adjust(uow, kind).movement.quantity_delta == delta
@@ -185,7 +208,8 @@ def test_permitted_roles(role):
 
 
 def test_disabled_staff_does_not_mutate_stock():
-    uow = UOW(); uow.actor_active = False
+    uow = UOW()
+    uow.actor_active = False
     conflict(lambda: adjust(uow), 403)
     conflict(lambda: change(uow, "quarantined"), 403)
 
@@ -198,25 +222,29 @@ def test_absent_batch_or_variant_is_404():
 
 
 def test_inactive_variant_does_not_accept_corrections_or_status_changes():
-    uow = UOW(); uow.inventory_writes.variant.is_active = False
+    uow = UOW()
+    uow.inventory_writes.variant.is_active = False
     conflict(lambda: adjust(uow))
     conflict(lambda: change(uow, "quarantined"))
 
 
 @pytest.mark.parametrize("kind", ["adjustment_out", "adjustment_in", "damage", "expiry_writeoff"])
 def test_closed_batch_rejects_stock_mutations(kind):
-    uow = UOW(); uow.inventory_writes.batch.status = "closed"
+    uow = UOW()
+    uow.inventory_writes.batch.status = "closed"
     conflict(lambda: adjust(uow, kind))
 
 
 def test_cannot_add_to_quarantined_or_expired_lot():
     for status in ("quarantined", "expired"):
-        uow = UOW(); uow.inventory_writes.batch.status = status
-        conflict(lambda: adjust(uow, "adjustment_in"))
+        uow = UOW()
+        uow.inventory_writes.batch.status = status
+        conflict(lambda uow=uow: adjust(uow, "adjustment_in"))
 
 
 def test_expired_lot_rejects_positive_stock_correction():
-    uow = UOW(); uow.inventory_writes.batch.expiry_date = date(2020, 1, 1)
+    uow = UOW()
+    uow.inventory_writes.batch.expiry_date = date(2020, 1, 1)
     conflict(lambda: adjust(uow, "adjustment_in"))
 
 
@@ -293,7 +321,8 @@ def test_hash_is_stable_for_whitespace_normalization_and_sensitive_to_batch():
 
 
 def test_ledger_flush_failure_triggers_rollback_without_committing():
-    uow = UOW(); uow.fail = "flush"
+    uow = UOW()
+    uow.fail = "flush"
     with pytest.raises(RuntimeError):
         adjust(uow)
     assert uow.commits == 0 and uow.rollbacks == 1
@@ -301,7 +330,8 @@ def test_ledger_flush_failure_triggers_rollback_without_committing():
 
 
 def test_commit_integrity_conflict_sanitized():
-    uow = UOW(); uow.fail = "commit"
+    uow = UOW()
+    uow.fail = "commit"
     conflict(lambda: adjust(uow))
     assert uow.rollbacks == 1
 
@@ -323,9 +353,12 @@ def test_status_quarantine_and_release_preserve_quantity_and_emit_audit():
 
 @pytest.mark.parametrize("status", ["quarantined", "expired", "closed"])
 def test_status_rejects_active_reservations(status):
-    uow = UOW(); uow.inventory_writes.reserved = Decimal("1")
-    if status == "closed": uow.inventory_writes.batch.remaining_quantity = Decimal("0")
-    if status == "expired": uow.inventory_writes.batch.expiry_date = date(2020, 1, 1)
+    uow = UOW()
+    uow.inventory_writes.reserved = Decimal("1")
+    if status == "closed":
+        uow.inventory_writes.batch.remaining_quantity = Decimal("0")
+    if status == "expired":
+        uow.inventory_writes.batch.expiry_date = date(2020, 1, 1)
     conflict(lambda: change(uow, status))
     assert not uow.audits
 
@@ -345,18 +378,21 @@ def test_close_requires_empty_remaining_stock():
 
 
 def test_closed_status_is_terminal():
-    uow = UOW(); uow.inventory_writes.batch.status = "closed"
+    uow = UOW()
+    uow.inventory_writes.batch.status = "closed"
     conflict(lambda: change(uow, "available"))
     conflict(lambda: change(uow, "quarantined"))
 
 
 def test_expired_status_cannot_be_released_directly():
-    uow = UOW(); uow.inventory_writes.batch.status = "expired"
+    uow = UOW()
+    uow.inventory_writes.batch.status = "expired"
     conflict(lambda: change(uow, "available"))
 
 
 def test_release_from_quarantine_refuses_expired_or_undated_tracked_lot():
-    uow = UOW(); uow.inventory_writes.batch.status = "quarantined"
+    uow = UOW()
+    uow.inventory_writes.batch.status = "quarantined"
     uow.inventory_writes.batch.expiry_date = date(2020, 1, 1)
     conflict(lambda: change(uow, "available"))
     uow.inventory_writes.batch.expiry_date = None
@@ -372,20 +408,30 @@ def test_identical_status_is_noop_with_no_audit_or_commit():
 
 
 def test_status_commit_integrity_conflict_rolls_back():
-    uow = UOW(); uow.fail = "commit"
+    uow = UOW()
+    uow.fail = "commit"
     conflict(lambda: change(uow, "quarantined"))
     assert uow.rollbacks == 1
 
 
-@pytest.mark.parametrize("body", [
-    {"movement_type": "sale", "quantity": "1", "reason": "a valid reason"},
-    {"movement_type": "adjustment_in", "quantity": "0", "reason": "valid reason"},
-    {"movement_type": "adjustment_out", "quantity": 1.125, "reason": "valid reason"},
-    {"movement_type": "damage", "quantity": "1.0001", "reason": "valid reason"},
-    {"movement_type": "damage", "quantity": "1", "reason": " x "},
-    {"movement_type": "damage", "quantity": "1", "reason": "valid reason", "quantity_after": "100"},
-])
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"movement_type": "sale", "quantity": "1", "reason": "a valid reason"},
+        {"movement_type": "adjustment_in", "quantity": "0", "reason": "valid reason"},
+        {"movement_type": "adjustment_out", "quantity": 1.125, "reason": "valid reason"},
+        {"movement_type": "damage", "quantity": "1.0001", "reason": "valid reason"},
+        {"movement_type": "damage", "quantity": "1", "reason": " x "},
+        {
+            "movement_type": "damage",
+            "quantity": "1",
+            "reason": "valid reason",
+            "quantity_after": "100",
+        },
+    ],
+)
 def test_invalid_adjustment_contracts_fail(body):
     from pydantic import ValidationError
+
     with pytest.raises(ValidationError):
         StockAdjustmentRequest.model_validate(body)

@@ -17,7 +17,10 @@ class CustomerAssistantRepository:
         self.session = session
 
     def consume_usage(
-        self, *, customer_id: int, now: datetime | None = None,
+        self,
+        *,
+        customer_id: int,
+        now: datetime | None = None,
     ) -> tuple[int, int]:
         """Atomically consume one daily and hourly request slot in PostgreSQL."""
         moment = now or datetime.now(UTC)
@@ -60,9 +63,7 @@ class CustomerAssistantRepository:
 
     def lock_customer(self, *, customer_id: int) -> None:
         """Serialize conversation creation against the per-customer cap."""
-        self.session.scalar(
-            select(User.id).where(User.id == customer_id).with_for_update()
-        )
+        self.session.scalar(select(User.id).where(User.id == customer_id).with_for_update())
 
     def create_conversation(self, *, customer_id: int, title: str) -> AIConversation:
         now = datetime.now(UTC)
@@ -78,7 +79,11 @@ class CustomerAssistantRepository:
         return conversation
 
     def get_owned_conversation(
-        self, *, conversation_id: int, customer_id: int, for_update: bool = False,
+        self,
+        *,
+        conversation_id: int,
+        customer_id: int,
+        for_update: bool = False,
     ) -> AIConversation | None:
         statement = select(AIConversation).where(
             AIConversation.id == conversation_id,
@@ -89,13 +94,19 @@ class CustomerAssistantRepository:
         return self.session.scalar(statement)
 
     def count_conversations(self, *, customer_id: int) -> int:
-        statement = select(func.count()).select_from(AIConversation).where(
-            AIConversation.customer_id == customer_id
+        statement = (
+            select(func.count())
+            .select_from(AIConversation)
+            .where(AIConversation.customer_id == customer_id)
         )
         return int(self.session.scalar(statement) or 0)
 
     def list_conversations(
-        self, *, customer_id: int, limit: int = 20, offset: int = 0,
+        self,
+        *,
+        customer_id: int,
+        limit: int = 20,
+        offset: int = 0,
     ) -> tuple[list[tuple[AIConversation, int]], int]:
         total = self.count_conversations(customer_id=customer_id)
         statement = (
@@ -114,13 +125,18 @@ class CustomerAssistantRepository:
         return [(row[0], int(row[1])) for row in rows], total
 
     def count_messages(self, *, conversation_id: int) -> int:
-        statement = select(func.count()).select_from(AIConversationMessage).where(
-            AIConversationMessage.conversation_id == conversation_id
+        statement = (
+            select(func.count())
+            .select_from(AIConversationMessage)
+            .where(AIConversationMessage.conversation_id == conversation_id)
         )
         return int(self.session.scalar(statement) or 0)
 
     def list_messages(
-        self, *, conversation_id: int, limit: int = 20,
+        self,
+        *,
+        conversation_id: int,
+        limit: int = 20,
     ) -> list[AIConversationMessage]:
         bounded = max(1, min(limit, 50))
         statement = (
@@ -132,7 +148,11 @@ class CustomerAssistantRepository:
         return list(reversed(self.session.scalars(statement).all()))
 
     def append_message(
-        self, *, conversation: AIConversation, role: str, content: str,
+        self,
+        *,
+        conversation: AIConversation,
+        role: str,
+        content: str,
         metadata: dict | None = None,
     ) -> AIConversationMessage:
         now = datetime.now(UTC)
@@ -150,8 +170,12 @@ class CustomerAssistantRepository:
         return row
 
     def delete_owned_conversation(self, *, conversation_id: int, customer_id: int) -> bool:
-        statement = delete(AIConversation).where(
-            AIConversation.id == conversation_id,
-            AIConversation.customer_id == customer_id,
-        ).returning(AIConversation.id)
+        statement = (
+            delete(AIConversation)
+            .where(
+                AIConversation.id == conversation_id,
+                AIConversation.customer_id == customer_id,
+            )
+            .returning(AIConversation.id)
+        )
         return self.session.scalar(statement) is not None

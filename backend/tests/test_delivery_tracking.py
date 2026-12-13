@@ -1,4 +1,5 @@
 """MVP 05 delivery pricing, tracking and minimal manager operations."""
+
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -9,15 +10,16 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+from app.errors import BusinessConflictError, PermissionDeniedError, ResourceNotFoundError
 from app.schemas.delivery import (
-    CustomerCartDeliveryQuoteRead, DeliveryZonePriceUpdateRequest,
+    CustomerCartDeliveryQuoteRead,
+    DeliveryZonePriceUpdateRequest,
     ManagerDeliveryStatusUpdateRequest,
 )
 from app.services.delivery_serviceability import (
-    calculate_delivery_price,
     DeliveryConfigurationService,
+    calculate_delivery_price,
 )
-from app.services.errors import PermissionDeniedError, ResourceNotFoundError
 
 
 def principal(role="customer", user_id=31):
@@ -26,9 +28,14 @@ def principal(role="customer", user_id=31):
 
 def zone(**overrides):
     values = dict(
-        id=8, name="North Zone", code="NORTH", description="North service area",
-        delivery_fee=Decimal("45.00"), free_delivery_threshold=Decimal("500.00"),
-        minimum_order_amount=Decimal("100.00"), is_active=True,
+        id=8,
+        name="North Zone",
+        code="NORTH",
+        description="North service area",
+        delivery_fee=Decimal("45.00"),
+        free_delivery_threshold=Decimal("500.00"),
+        minimum_order_amount=Decimal("100.00"),
+        is_active=True,
     )
     values.update(overrides)
     return NS(**values)
@@ -53,13 +60,16 @@ def test_delivery_price_applies_fee_and_free_threshold_deterministically():
 
 
 def test_delivery_price_rounds_money_and_rejects_invalid_configuration():
-    configured = zone(delivery_fee=Decimal("10.005"), free_delivery_threshold=None,
-                      minimum_order_amount=Decimal("0"))
+    configured = zone(
+        delivery_fee=Decimal("10.005"),
+        free_delivery_threshold=None,
+        minimum_order_amount=Decimal("0"),
+    )
     result = calculate_delivery_price(subtotal=Decimal("1.005"), zone=configured)
     assert result.subtotal_amount == Decimal("1.01")
     assert result.delivery_fee == Decimal("10.01")
     assert result.total_amount == Decimal("11.02")
-    with pytest.raises(Exception):
+    with pytest.raises(BusinessConflictError):
         calculate_delivery_price(subtotal=Decimal("1"), zone=zone(delivery_fee=Decimal("-1")))
 
 
@@ -87,21 +97,24 @@ class FakeZoneRepo:
 
 
 def test_customer_delivery_quote_is_owner_scoped_and_uses_current_zone_price():
-    from test_customer_cart import service as cart_service_factory, principal as cart_principal
-    from app.services.customer_cart import CustomerCartService
-    from app.schemas.cart_coupon_contracts import CartItemUpsertRequest
+    from test_customer_cart import principal as cart_principal
+    from test_customer_cart import service as cart_service_factory
+
+    from app.schemas.cart import CartItemUpsertRequest
 
     cart_service, uow = cart_service_factory()
     configured = zone()
     address = NS(id=77, user_id=31, city="Dhaka", area="Uttara", postal_code="1230")
     uow.customer_addresses = NS(
-        get_owned_by_id=lambda *, user_id, address_id: address
-        if user_id == address.user_id and address_id == address.id else None
+        get_owned_by_id=lambda *, user_id, address_id: (
+            address if user_id == address.user_id and address_id == address.id else None
+        )
     )
     uow.delivery_zone_coverages = FakeCoverage(configured)
     uow.delivery_zones = FakeZoneRepo(configured)
-    cart_service.set_item(principal=cart_principal(), variant_id=91,
-                          payload=CartItemUpsertRequest(quantity="6"))
+    cart_service.set_item(
+        principal=cart_principal(), variant_id=91, payload=CartItemUpsertRequest(quantity="6")
+    )
     quote = cart_service.get_delivery_quote(principal=cart_principal(), address_id=77)
     assert quote.serviceable and quote.reason == "SERVICEABLE"
     assert quote.delivery_zone.code == "NORTH"
@@ -113,15 +126,16 @@ def test_customer_delivery_quote_is_owner_scoped_and_uses_current_zone_price():
 
 
 def test_customer_delivery_quote_fails_closed_for_uncovered_or_foreign_address():
-    from test_customer_cart import service as cart_service_factory, principal as cart_principal
-    from app.services.errors import ResourceNotFoundError
+    from test_customer_cart import principal as cart_principal
+    from test_customer_cart import service as cart_service_factory
 
     cart_service, uow = cart_service_factory()
     configured = zone()
     address = NS(id=77, user_id=31, city="Dhaka", area="Uttara", postal_code="1230")
     uow.customer_addresses = NS(
-        get_owned_by_id=lambda *, user_id, address_id: address
-        if user_id == address.user_id and address_id == address.id else None
+        get_owned_by_id=lambda *, user_id, address_id: (
+            address if user_id == address.user_id and address_id == address.id else None
+        )
     )
     uow.delivery_zone_coverages = FakeCoverage(configured, covered=False)
     uow.delivery_zones = FakeZoneRepo(configured)
@@ -135,9 +149,13 @@ def test_customer_delivery_quote_fails_closed_for_uncovered_or_foreign_address()
 def test_delivery_quote_schema_rejects_price_for_unserviceable_address():
     with pytest.raises(ValidationError):
         CustomerCartDeliveryQuoteRead(
-            address_id=1, serviceable=False, reason="OUTSIDE_DELIVERY_AREA",
+            address_id=1,
+            serviceable=False,
+            reason="OUTSIDE_DELIVERY_AREA",
             delivery_zone={"id": 8, "code": "NORTH", "name": "North"},
-            subtotal_amount="0", delivery_fee="10", total_amount="10",
+            subtotal_amount="0",
+            delivery_fee="10",
+            total_amount="10",
             priced_at=datetime.now(UTC),
         )
 
@@ -145,21 +163,33 @@ def test_delivery_quote_schema_rejects_price_for_unserviceable_address():
 def test_delivery_zone_patch_requires_valid_nonempty_fields_and_allows_threshold_clear():
     payload = DeliveryZonePriceUpdateRequest(free_delivery_threshold=None, delivery_fee="35.00")
     assert payload.model_dump(exclude_unset=True) == {
-        "delivery_fee": Decimal("35.00"), "free_delivery_threshold": None,
+        "delivery_fee": Decimal("35.00"),
+        "free_delivery_threshold": None,
     }
-    for invalid in ({}, {"delivery_fee": None}, {"delivery_fee": -1}, {"delivery_fee": 1.234},
-                    {"delivery_fee": 12.0}, {"is_active": None}, {"unexpected": True}):
+    for invalid in (
+        {},
+        {"delivery_fee": None},
+        {"delivery_fee": -1},
+        {"delivery_fee": 1.234},
+        {"delivery_fee": 12.0},
+        {"is_active": None},
+        {"unexpected": True},
+    ):
         with pytest.raises(ValidationError):
             DeliveryZonePriceUpdateRequest(**invalid)
 
 
 def test_manager_delivery_status_request_only_accepts_delivery_transitions():
-    assert ManagerDeliveryStatusUpdateRequest(status="out_for_delivery").status == "out_for_delivery"
+    assert (
+        ManagerDeliveryStatusUpdateRequest(status="out_for_delivery").status == "out_for_delivery"
+    )
     assert ManagerDeliveryStatusUpdateRequest(
-        status="delivered", cod_cash_collected=True,
+        status="delivered",
+        cod_cash_collected=True,
     ).cod_cash_collected
     for invalid in (
-        {"status": "processing"}, {"status": "delivered"},
+        {"status": "processing"},
+        {"status": "delivered"},
         {"status": "out_for_delivery", "cod_cash_collected": True},
         {"status": "delivered", "cod_cash_collected": True, "extra": "x"},
     ):
@@ -217,7 +247,8 @@ def test_manager_can_update_zone_fee_with_audit_and_existing_order_snapshot_unch
     old_order = NS(delivery_fee=Decimal("39.50"), total_amount=Decimal("139.50"))
     service = DeliveryConfigurationService(uow=uow)
     updated, coverage_count = service.update_zone(
-        principal=principal("manager", 5), zone_id=8,
+        principal=principal("manager", 5),
+        zone_id=8,
         changes={"delivery_fee": Decimal("55.00"), "free_delivery_threshold": None},
     )
     assert updated.delivery_fee == Decimal("55.00")
@@ -239,25 +270,38 @@ def test_nonmanager_cannot_manage_delivery_zone_prices():
 
 
 def test_tracking_endpoint_is_customer_owned_private_and_timeline_ordered(app):
-    from app.dependencies.authentication import get_current_principal
-    from app.dependencies.services import get_customer_order_service
-    from app.models.commerce import OrderStatusHistory
     from test_order_management import OrderFakeUOW
+
+    from app.dependencies import get_current_principal, get_customer_order_service
+    from app.models.commerce import OrderStatusHistory
 
     uow = OrderFakeUOW()
     first = OrderStatusHistory(
-        id=2, order_id=31, old_status="confirmed", new_status="processing",
-        note="Preparing order", changed_by=7, created_at=datetime(2026, 11, 19, 10, tzinfo=UTC),
+        id=2,
+        order_id=31,
+        old_status="confirmed",
+        new_status="processing",
+        note="Preparing order",
+        changed_by=7,
+        created_at=datetime(2026, 11, 19, 10, tzinfo=UTC),
     )
     second = OrderStatusHistory(
-        id=1, order_id=31, old_status=None, new_status="pending",
-        note="Order placed", changed_by=5, created_at=datetime(2026, 11, 19, 9, tzinfo=UTC),
+        id=1,
+        order_id=31,
+        old_status=None,
+        new_status="pending",
+        note="Order placed",
+        changed_by=5,
+        created_at=datetime(2026, 11, 19, 9, tzinfo=UTC),
     )
     uow.order.status_history = [first, second]
-    repo = NS(get_for_customer=lambda *, order_id, customer_id: (
-        uow.order if order_id == 31 and customer_id == 5 else None
-    ))
+    repo = NS(
+        get_for_customer=lambda *, order_id, customer_id: (
+            uow.order if order_id == 31 and customer_id == 5 else None
+        )
+    )
     from app.services.order_management import CustomerOrderService
+
     app.dependency_overrides[get_current_principal] = lambda: principal(user_id=5)
     app.dependency_overrides[get_customer_order_service] = lambda: CustomerOrderService(repo)
     client = TestClient(app)
@@ -274,11 +318,13 @@ def test_tracking_endpoint_is_customer_owned_private_and_timeline_ordered(app):
 
 
 def test_delivery_admin_zone_list_and_delivery_queue_routes_are_private(app):
-    from app.dependencies.authentication import get_current_principal
-    from app.dependencies.services import (
-        get_delivery_configuration_service, get_order_management_service,
-    )
     from test_order_management import OrderFakeUOW
+
+    from app.dependencies import (
+        get_current_principal,
+        get_delivery_configuration_service,
+        get_order_management_service,
+    )
 
     class ConfigService:
         def list_zones(self, *, principal):
@@ -289,6 +335,7 @@ def test_delivery_admin_zone_list_and_delivery_queue_routes_are_private(app):
     uow.order.status = "packed"
     uow.orders.list_for_delivery_queue = lambda **kwargs: ([uow.order], 1)
     from app.services.order_management import OrderManagementService
+
     app.dependency_overrides[get_current_principal] = lambda: principal("manager", 5)
     app.dependency_overrides[get_delivery_configuration_service] = lambda: ConfigService()
     app.dependency_overrides[get_order_management_service] = lambda: OrderManagementService(uow)
@@ -305,9 +352,9 @@ def test_delivery_admin_zone_list_and_delivery_queue_routes_are_private(app):
 
 
 def test_delivery_desk_can_dispatch_packed_order_using_existing_lifecycle(app):
-    from app.dependencies.authentication import get_current_principal
-    from app.dependencies.services import get_order_management_service
     from test_order_management import OrderFakeUOW
+
+    from app.dependencies import get_current_principal, get_order_management_service
     from app.services.order_management import OrderManagementService
 
     uow = OrderFakeUOW(role="manager")
@@ -327,10 +374,9 @@ def test_delivery_desk_can_dispatch_packed_order_using_existing_lifecycle(app):
 
 
 def test_delivery_admin_routes_are_registered_and_support_is_denied(app):
-    from app.dependencies.authentication import get_current_principal
-    from app.dependencies.services import get_delivery_configuration_service
+    from app.dependencies import get_current_principal, get_delivery_configuration_service
 
-    paths = set(app.openapi()['paths'])
+    paths = set(app.openapi()["paths"])
     assert "/api/v1/customers/me/orders/{order_id}/tracking" in paths
     assert "/api/v1/customers/me/cart/delivery-quote" in paths
     assert "/api/v1/admin/delivery/zones" in paths
@@ -344,8 +390,7 @@ def test_delivery_admin_routes_are_registered_and_support_is_denied(app):
 
 
 def test_delivery_zone_admin_patch_http_is_manager_only_and_private(app):
-    from app.dependencies.authentication import get_current_principal
-    from app.dependencies.services import get_delivery_configuration_service
+    from app.dependencies import get_current_principal, get_delivery_configuration_service
 
     class ConfigService:
         def update_zone(self, *, principal, zone_id, changes):
@@ -368,18 +413,24 @@ def test_delivery_zone_admin_patch_http_is_manager_only_and_private(app):
 
 
 def test_customer_cart_delivery_quote_http_is_private_and_requires_owned_address(app):
-    from app.dependencies.authentication import get_current_principal
-    from app.dependencies.services import get_customer_cart_service
+    from app.dependencies import get_current_principal, get_customer_cart_service
 
     class CartService:
         def get_delivery_quote(self, *, principal, address_id):
             assert principal.user.id == 31 and address_id == 77
             return CustomerCartDeliveryQuoteRead(
-                address_id=77, serviceable=True, reason="SERVICEABLE",
+                address_id=77,
+                serviceable=True,
+                reason="SERVICEABLE",
                 delivery_zone={"id": 8, "code": "NORTH", "name": "North Zone"},
-                subtotal_amount="125.00", delivery_fee="45.00", total_amount="170.00",
-                minimum_order_amount="100.00", free_delivery_threshold="500.00",
-                free_delivery_applied=False, meets_minimum_order=True, can_checkout=True,
+                subtotal_amount="125.00",
+                delivery_fee="45.00",
+                total_amount="170.00",
+                minimum_order_amount="100.00",
+                free_delivery_threshold="500.00",
+                free_delivery_applied=False,
+                meets_minimum_order=True,
+                can_checkout=True,
                 priced_at=datetime.now(UTC),
             )
 
@@ -393,9 +444,9 @@ def test_customer_cart_delivery_quote_http_is_private_and_requires_owned_address
 
 
 def test_delivery_desk_delivery_requires_and_records_cod_cash_collection(app):
-    from app.dependencies.authentication import get_current_principal
-    from app.dependencies.services import get_order_management_service
     from test_order_management import OrderFakeUOW
+
+    from app.dependencies import get_current_principal, get_order_management_service
     from app.services.order_management import OrderManagementService
 
     uow = OrderFakeUOW(role="manager")
@@ -405,7 +456,8 @@ def test_delivery_desk_delivery_requires_and_records_cod_cash_collection(app):
     app.dependency_overrides[get_order_management_service] = lambda: service
     client = TestClient(app)
     rejected = client.patch(
-        "/api/v1/admin/delivery/orders/31/status", json={"status": "delivered"},
+        "/api/v1/admin/delivery/orders/31/status",
+        json={"status": "delivered"},
     )
     assert rejected.status_code == 422
     accepted = client.patch(
@@ -418,13 +470,19 @@ def test_delivery_desk_delivery_requires_and_records_cod_cash_collection(app):
     app.dependency_overrides.clear()
 
 
-@pytest.mark.parametrize('covered, expected_reason', [(False, 'COVERAGE_NOT_CONFIGURED'), (True, 'DELIVERY_ZONE_UNAVAILABLE')])
-def test_unavailable_delivery_quote_preserves_reason_and_skips_uncovered_zone_lookup(covered, expected_reason):
-    from test_customer_cart import service as cart_service_factory, principal as cart_principal
+@pytest.mark.parametrize(
+    "covered, expected_reason",
+    [(False, "COVERAGE_NOT_CONFIGURED"), (True, "DELIVERY_ZONE_UNAVAILABLE")],
+)
+def test_unavailable_delivery_quote_preserves_reason_and_skips_uncovered_zone_lookup(
+    covered, expected_reason
+):
+    from test_customer_cart import principal as cart_principal
+    from test_customer_cart import service as cart_service_factory
 
     cart_service, uow = cart_service_factory()
     configured = zone(is_active=False)
-    address = NS(id=77, user_id=31, city='Dhaka', area='Uttara', postal_code='1230')
+    address = NS(id=77, user_id=31, city="Dhaka", area="Uttara", postal_code="1230")
     uow.customer_addresses = NS(get_owned_by_id=lambda **kwargs: address)
     uow.delivery_zone_coverages = FakeCoverage(configured, covered=covered)
     calls = []
@@ -433,6 +491,8 @@ def test_unavailable_delivery_quote_preserves_reason_and_skips_uncovered_zone_lo
     assert quote.reason == expected_reason and not quote.serviceable
     assert quote.delivery_zone is None and quote.delivery_fee is None and quote.total_amount is None
     assert quote.minimum_order_amount is None and quote.free_delivery_threshold is None
-    assert not quote.free_delivery_applied and not quote.meets_minimum_order and not quote.can_checkout
+    assert (
+        not quote.free_delivery_applied and not quote.meets_minimum_order and not quote.can_checkout
+    )
     assert calls == ([configured.id] if covered else [])
     assert uow.commit_count == 0

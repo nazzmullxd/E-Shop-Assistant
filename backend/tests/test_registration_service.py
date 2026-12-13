@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
+from app.errors import InvalidEmailVerificationTokenError
 from app.models.identity import EmailVerificationToken
 from app.security.tokens import hash_email_verification_token
-from app.services.errors import InvalidEmailVerificationTokenError
 from app.services.registration import CustomerRegistrationService
 
 
@@ -41,12 +42,26 @@ class FakeCustomerEmailChangeRepository:
         self.pending = []
 
     def get_pending_by_email_for_update(self, *, email):
-        return next((item for item in self.pending if item.requested_email.lower() == email.lower() and item.consumed_at is None and item.revoked_at is None), None)
+        return next(
+            (
+                item
+                for item in self.pending
+                if item.requested_email.lower() == email.lower()
+                and item.consumed_at is None
+                and item.revoked_at is None
+            ),
+            None,
+        )
 
     def revoke_expired_for_email(self, *, email, revoked_at):
         count = 0
         for item in self.pending:
-            if item.requested_email.lower() == email.lower() and item.consumed_at is None and item.revoked_at is None and item.expires_at <= revoked_at:
+            if (
+                item.requested_email.lower() == email.lower()
+                and item.consumed_at is None
+                and item.revoked_at is None
+                and item.expires_at <= revoked_at
+            ):
                 item.revoked_at = revoked_at
                 count += 1
         return count
@@ -72,7 +87,9 @@ class FakeEmailVerificationRepository:
         return count
 
     def get_by_hash_for_update(self, token_hash):
-        return next((token for token in self.tokens if token.token_hash.strip() == token_hash), None)
+        return next(
+            (token for token in self.tokens if token.token_hash.strip() == token_hash), None
+        )
 
 
 class FakeUow:
@@ -110,6 +127,7 @@ def make_service(existing=None):
         uow=uow,
         passwords=FakePasswords(),
         verification_ttl=timedelta(hours=24),
+        email_outbox=Mock(),
     )
     return service, uow
 
@@ -303,7 +321,6 @@ def test_registration_stages_encrypted_email_before_same_transaction_commit():
     assert uow.events[-1] == "commit"
 
 
-
 def test_registration_does_not_claim_an_email_reserved_by_a_pending_email_change():
     service, uow = make_service()
     pending = SimpleNamespace(
@@ -337,11 +354,16 @@ def test_verification_issuance_paths_stage_audit_and_outbox_before_commit(monkey
     monkeypatch.setattr("app.services.registration.add_auth_audit_event", audit)
     outbox.enqueue.side_effect = lambda *args, **kwargs: uow.events.append("enqueue")
     args = dict(full_name="Customer", email="customer@example.com", password="valid-password-42")
-    results = [service.register(**args), service.register(**args),
-               service.resend_verification(email=args["email"])]
+    results = [
+        service.register(**args),
+        service.register(**args),
+        service.resend_verification(email=args["email"]),
+    ]
     assert [call.kwargs["action"] for call in audit.call_args_list] == [
-        "auth.customer.registered", "auth.email_verification.issued",
-        "auth.email_verification.resent", "auth.email_verification.resent",
+        "auth.customer.registered",
+        "auth.email_verification.issued",
+        "auth.email_verification.resent",
+        "auth.email_verification.resent",
     ]
     assert [call.kwargs["token"] for call in outbox.enqueue.call_args_list] == [
         result.verification_token for result in results

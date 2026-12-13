@@ -34,7 +34,13 @@ class EmailOutboxMessage(Base):
             "status IN ('pending', 'processing', 'sent', 'dead')",
             name="status_allowed",
         ),
-        CheckConstraint("purpose IN ('email_verification', 'staff_invitation', 'password_reset', 'password_changed', 'customer_email_change', 'customer_email_changed')", name="purpose_allowed"),
+        CheckConstraint(
+            (
+                "purpose IN ('email_verification', 'staff_invitation', 'password_reset', "
+                "'password_changed', 'customer_email_change', 'customer_email_changed')"
+            ),
+            name="purpose_allowed",
+        ),
         CheckConstraint("encryption_version = 1", name="encryption_version_supported"),
         CheckConstraint("octet_length(payload_nonce) = 12", name="payload_nonce_length"),
         CheckConstraint("attempt_count >= 0", name="attempt_count_nonnegative"),
@@ -58,8 +64,12 @@ class EmailOutboxMessage(Base):
     purpose: Mapped[str] = mapped_column(String(40), nullable=False)
     encrypted_payload: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     payload_nonce: Mapped[bytes] = mapped_column(LargeBinary(12), nullable=False)
-    encryption_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1"))
-    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'pending'"))
+    encryption_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("1")
+    )
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, server_default=text("'pending'")
+    )
     attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     max_attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("8"))
     available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

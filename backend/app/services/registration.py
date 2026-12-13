@@ -1,20 +1,27 @@
 """Customer registration, verification and password-recovery use cases."""
 
 from __future__ import annotations
+
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+
 from sqlalchemy.exc import IntegrityError
+
 from app.db.unit_of_work import SqlAlchemyUnitOfWork
-from app.models.identity import EmailVerificationToken, User, PasswordResetToken
+from app.errors import (
+    InvalidEmailVerificationTokenError,
+    InvalidPasswordResetTokenError,
+    rollback_on_error,
+)
+from app.models.identity import EmailVerificationToken, PasswordResetToken, User
+from app.security.passwords import PasswordManager
 from app.security.tokens import (
     generate_email_verification_token,
-    hash_email_verification_token,
     generate_password_reset_token,
+    hash_email_verification_token,
     hash_password_reset_token,
 )
-from app.security.passwords import PasswordManager
 from app.services.auth_audit import add_auth_audit_event, persist_auth_audit_event
-from app.services.errors import InvalidEmailVerificationTokenError, InvalidPasswordResetTokenError, rollback_on_error
 from app.services.email_outbox import EmailOutboxService
 
 
@@ -36,7 +43,7 @@ class CustomerRegistrationService:
         uow: SqlAlchemyUnitOfWork,
         passwords: PasswordManager,
         verification_ttl: timedelta = timedelta(hours=24),
-        email_outbox: EmailOutboxService | None = None,
+        email_outbox: EmailOutboxService,
     ) -> None:
         self.uow = uow
         self.passwords = passwords
@@ -67,19 +74,32 @@ class CustomerRegistrationService:
         return raw_token
 
     def _stage_verification(
-        self, user_id: int, email: str, token: str, now: datetime, *,
-        action: str, ip_address: str | None, user_agent: str | None, request_id: str | None,
+        self,
+        user_id: int,
+        email: str,
+        token: str,
+        now: datetime,
+        *,
+        action: str,
+        ip_address: str | None,
+        user_agent: str | None,
+        request_id: str | None,
     ) -> None:
         add_auth_audit_event(
-            self.uow, action=f"auth.email_verification.{action}", actor_user_id=user_id,
-            ip_address=ip_address, user_agent=user_agent,
+            self.uow,
+            action=f"auth.email_verification.{action}",
+            actor_user_id=user_id,
+            ip_address=ip_address,
+            user_agent=user_agent,
             metadata={"outcome": "success", "actor_type": "customer", "request_id": request_id},
         )
-        if self.email_outbox is not None:
-            self.email_outbox.enqueue(
-                self.uow, template="email_verification", recipient=email,
-                token=token, expires_at=now + self.verification_ttl,
-            )
+        self.email_outbox.enqueue(
+            self.uow,
+            template="email_verification",
+            recipient=email,
+            token=token,
+            expires_at=now + self.verification_ttl,
+        )
 
     def register(
         self,
@@ -101,8 +121,10 @@ class CustomerRegistrationService:
         now = datetime.now(UTC)
         try:
             self.uow.users.lock_email_address(normalized_email)
-            pending_email_change = self.uow.customer_email_change_requests.get_pending_by_email_for_update(
-                email=normalized_email
+            pending_email_change = (
+                self.uow.customer_email_change_requests.get_pending_by_email_for_update(
+                    email=normalized_email
+                )
             )
             if pending_email_change is not None:
                 if pending_email_change.expires_at <= now:
@@ -125,8 +147,16 @@ class CustomerRegistrationService:
                             existing.password_hash = credential.replacement_hash
                         token = self._issue_token(existing, now=now)
                 if token:
-                    self._stage_verification(existing.id, normalized_email, token, now,
-                        action="resent", ip_address=ip_address, user_agent=user_agent, request_id=request_id)
+                    self._stage_verification(
+                        existing.id,
+                        normalized_email,
+                        token,
+                        now,
+                        action="resent",
+                        ip_address=ip_address,
+                        user_agent=user_agent,
+                        request_id=request_id,
+                    )
                     self.uow.commit()
                 return RegistrationResult(normalized_email, token, False)
 
@@ -149,10 +179,23 @@ class CustomerRegistrationService:
                 actor_user_id=user.id,
                 ip_address=ip_address,
                 user_agent=user_agent,
-                metadata={"outcome": "success", "actor_type": "customer", "role": "customer", "request_id": request_id},
+                metadata={
+                    "outcome": "success",
+                    "actor_type": "customer",
+                    "role": "customer",
+                    "request_id": request_id,
+                },
             )
-            self._stage_verification(user.id, normalized_email, token, now,
-                action="issued", ip_address=ip_address, user_agent=user_agent, request_id=request_id)
+            self._stage_verification(
+                user.id,
+                normalized_email,
+                token,
+                now,
+                action="issued",
+                ip_address=ip_address,
+                user_agent=user_agent,
+                request_id=request_id,
+            )
             self.uow.commit()
             return RegistrationResult(normalized_email, token, True)
         except IntegrityError as exc:
@@ -182,8 +225,16 @@ class CustomerRegistrationService:
             user = self.uow.users.get_by_email(normalized_email)
             token = self._issue_token(user, now=now) if user and self._can_verify(user) else None
             if token and user is not None:
-                self._stage_verification(user.id, normalized_email, token, now,
-                    action="resent", ip_address=ip_address, user_agent=user_agent, request_id=request_id)
+                self._stage_verification(
+                    user.id,
+                    normalized_email,
+                    token,
+                    now,
+                    action="resent",
+                    ip_address=ip_address,
+                    user_agent=user_agent,
+                    request_id=request_id,
+                )
                 self.uow.commit()
             return RegistrationResult(normalized_email, token, False)
 
@@ -204,7 +255,11 @@ class CustomerRegistrationService:
                 action="auth.email_verification.failed",
                 ip_address=ip_address,
                 user_agent=user_agent,
-                metadata={"outcome": "failure", "reason": "invalid_or_expired_token", "request_id": request_id},
+                metadata={
+                    "outcome": "failure",
+                    "reason": "invalid_or_expired_token",
+                    "request_id": request_id,
+                },
             )
             raise InvalidEmailVerificationTokenError() from exc
 
@@ -231,7 +286,12 @@ class CustomerRegistrationService:
                 actor_user_id=user.id,
                 ip_address=ip_address,
                 user_agent=user_agent,
-                metadata={"outcome": "success", "actor_type": "customer", "role": user.role, "request_id": request_id},
+                metadata={
+                    "outcome": "success",
+                    "actor_type": "customer",
+                    "role": user.role,
+                    "request_id": request_id,
+                },
             )
             self.uow.commit()
         except InvalidEmailVerificationTokenError:
@@ -241,7 +301,11 @@ class CustomerRegistrationService:
                 action="auth.email_verification.failed",
                 ip_address=ip_address,
                 user_agent=user_agent,
-                metadata={"outcome": "failure", "reason": "invalid_or_expired_token", "request_id": request_id},
+                metadata={
+                    "outcome": "failure",
+                    "reason": "invalid_or_expired_token",
+                    "request_id": request_id,
+                },
             )
             raise
         except Exception:
@@ -274,7 +338,7 @@ class PasswordRecoveryService:
         uow: SqlAlchemyUnitOfWork,
         passwords: PasswordManager,
         reset_ttl: timedelta = timedelta(minutes=30),
-        email_outbox: EmailOutboxService | None = None,
+        email_outbox: EmailOutboxService,
     ) -> None:
         self.uow = uow
         self.passwords = passwords
@@ -328,14 +392,13 @@ class PasswordRecoveryService:
                 user_agent=user_agent,
                 metadata={"outcome": "success", "request_id": request_id},
             )
-            if self.email_outbox is not None:
-                self.email_outbox.enqueue(
-                    self.uow,
-                    template="password_reset",
-                    recipient=normalized_email,
-                    token=raw_token,
-                    expires_at=now + self.reset_ttl,
-                )
+            self.email_outbox.enqueue(
+                self.uow,
+                template="password_reset",
+                recipient=normalized_email,
+                token=raw_token,
+                expires_at=now + self.reset_ttl,
+            )
             self.uow.commit()
             return PasswordResetRequestResult(normalized_email, raw_token)
 
@@ -415,7 +478,7 @@ class PasswordRecoveryService:
                     "request_id": request_id,
                 },
             )
-            if self.email_outbox is not None and user.email:
+            if user.email:
                 self.email_outbox.enqueue(
                     self.uow, template="password_changed", recipient=user.email, token=None
                 )
@@ -431,7 +494,11 @@ class PasswordRecoveryService:
                 action="auth.password_reset.failed",
                 ip_address=ip_address,
                 user_agent=user_agent,
-                metadata={"outcome": "failure", "reason": "invalid_or_expired_token", "request_id": request_id},
+                metadata={
+                    "outcome": "failure",
+                    "reason": "invalid_or_expired_token",
+                    "request_id": request_id,
+                },
             )
             raise
         except Exception:

@@ -6,9 +6,12 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from app.dependencies.authentication import get_current_principal
-from app.dependencies.services import get_customer_address_service, get_session_service
-from app.services.errors import ResourceNotFoundError
+from app.dependencies import (
+    get_current_principal,
+    get_customer_address_service,
+    get_session_service,
+)
+from app.errors import ResourceNotFoundError
 
 
 def make_address(*, address_id: int = 41, user_id: int = 17, is_default: bool = True):
@@ -41,7 +44,8 @@ class FakeCustomerAddressService:
     def list_own_addresses(self, **kwargs):
         self.list_calls.append(kwargs)
         selected = [
-            address for address in self.addresses
+            address
+            for address in self.addresses
             if kwargs.get("is_default") is None or address.is_default is kwargs["is_default"]
         ]
         offset = (kwargs["page"] - 1) * kwargs["page_size"]
@@ -56,10 +60,13 @@ class FakeCustomerAddressService:
         self.detail_calls.append({"user_id": principal.user.id, "address_id": address_id})
         if self.missing_detail:
             raise ResourceNotFoundError("Saved address")
-        return next(
-            (address for address in self.addresses if address.id == address_id),
-            None,
-        ) or self._not_found()
+        return (
+            next(
+                (address for address in self.addresses if address.id == address_id),
+                None,
+            )
+            or self._not_found()
+        )
 
     @staticmethod
     def _not_found():

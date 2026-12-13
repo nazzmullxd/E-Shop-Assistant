@@ -1,15 +1,17 @@
 """Exact delivery coverage, authoritative pricing and manager configuration."""
 
 from __future__ import annotations
-from dataclasses import dataclass
+
 import unicodedata
-from app.repositories.delivery import DeliveryZoneCoverageRepository
-from decimal import Decimal, ROUND_HALF_UP
-from typing import Protocol
-from app.services.errors import BusinessConflictError, ResourceNotFoundError
+from dataclasses import dataclass
 from datetime import UTC, datetime
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Protocol
+
 from app.db.unit_of_work import SqlAlchemyUnitOfWork
+from app.errors import BusinessConflictError, ResourceNotFoundError
 from app.models.audit import AuditLog
+from app.repositories.delivery import DeliveryZoneCoverageRepository
 from app.security.permissions import Permission
 from app.services.authorization import authorized_manager
 from app.services.sessions import AuthenticatedPrincipal
@@ -53,7 +55,9 @@ class DeliveryServiceabilityResolver:
     def __init__(self, coverage: DeliveryZoneCoverageRepository) -> None:
         self.coverage = coverage
 
-    def check(self, *, city: str, area: str | None, postal_code: str | None) -> ServiceabilityResult:
+    def check(
+        self, *, city: str, area: str | None, postal_code: str | None
+    ) -> ServiceabilityResult:
         city_key = normalize_locality(city)
         area_key = normalize_locality(area)
         postal_key = normalize_postal_code(postal_code)
@@ -124,7 +128,8 @@ def calculate_delivery_price(*, subtotal: Decimal, zone: DeliveryZonePricing) ->
     configured_fee = _money(zone.delivery_fee, field="delivery fee")
     minimum = _money(zone.minimum_order_amount, field="minimum order amount")
     threshold = (
-        None if zone.free_delivery_threshold is None
+        None
+        if zone.free_delivery_threshold is None
         else _money(zone.free_delivery_threshold, field="free-delivery threshold")
     )
     free_applied = threshold is not None and subtotal_amount >= threshold
@@ -154,7 +159,8 @@ class DeliveryConfigurationService:
             "delivery_fee": str(zone.delivery_fee),
             "free_delivery_threshold": (
                 str(zone.free_delivery_threshold)
-                if zone.free_delivery_threshold is not None else None
+                if zone.free_delivery_threshold is not None
+                else None
             ),
             "minimum_order_amount": str(zone.minimum_order_amount),
             "is_active": zone.is_active,
@@ -165,7 +171,11 @@ class DeliveryConfigurationService:
         return self.uow.delivery_zones.list_for_management()
 
     def update_zone(
-        self, *, principal: AuthenticatedPrincipal, zone_id: int, changes: dict[str, object],
+        self,
+        *,
+        principal: AuthenticatedPrincipal,
+        zone_id: int,
+        changes: dict[str, object],
     ):
         try:
             actor = self._actor(principal, lock=True)
@@ -174,7 +184,12 @@ class DeliveryConfigurationService:
                 raise ResourceNotFoundError("Delivery zone")
             before = self._snapshot(zone)
             for field, value in changes.items():
-                if field not in {"delivery_fee", "free_delivery_threshold", "minimum_order_amount", "is_active"}:
+                if field not in {
+                    "delivery_fee",
+                    "free_delivery_threshold",
+                    "minimum_order_amount",
+                    "is_active",
+                }:
                     raise ValueError("Unsupported delivery-zone field.")
                 if field == "free_delivery_threshold" and value is not None:
                     value = Decimal(value)
@@ -187,14 +202,16 @@ class DeliveryConfigurationService:
                 coverage_count = self.uow.delivery_zones.active_coverage_count(zone.id)
                 self.uow.rollback()
                 return zone, coverage_count
-            self.uow.audit_logs.add(AuditLog(
-                actor_user_id=actor.id,
-                action="delivery.zone.pricing.updated",
-                entity_type="delivery_zone",
-                entity_id=str(zone.id),
-                before_data=before,
-                after_data=after,
-            ))
+            self.uow.audit_logs.add(
+                AuditLog(
+                    actor_user_id=actor.id,
+                    action="delivery.zone.pricing.updated",
+                    entity_type="delivery_zone",
+                    entity_id=str(zone.id),
+                    before_data=before,
+                    after_data=after,
+                )
+            )
             self.uow.flush()
             self.uow.commit()
             return zone, self.uow.delivery_zones.active_coverage_count(zone.id)

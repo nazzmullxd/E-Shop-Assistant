@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.config import Settings
+from app.config import Settings
 from app.repositories.email_outbox import ClaimedEmail, EmailOutboxRepository
 from app.security.email_outbox import (
     EmailPayloadError,
@@ -80,7 +80,11 @@ class EmailOutboxWorker:
             return "smtp_recipient_rejected", True
         if isinstance(exc, smtplib.SMTPResponseException):
             code = int(getattr(exc, "smtp_code", 0) or 0)
-            return ("smtp_permanent_rejection", True) if code >= 500 else ("smtp_temporary_rejection", False)
+            return (
+                ("smtp_permanent_rejection", True)
+                if code >= 500
+                else ("smtp_temporary_rejection", False)
+            )
         if isinstance(exc, (TimeoutError, socket.timeout)):
             return "smtp_timeout", False
         if isinstance(exc, smtplib.SMTPException):
@@ -146,7 +150,9 @@ class EmailOutboxWorker:
                     sent += 1
                 else:
                     lease_lost += 1
-                    logger.warning("Email outbox lease was lost before acknowledgement; row_id=%s", message.id)
+                    logger.warning(
+                        "Email outbox lease was lost before acknowledgement; row_id=%s", message.id
+                    )
             except Exception as exc:  # noqa: BLE001 - worker must persist retry/dead-letter state
                 status = self._record_failure(message, exc)
                 if status == "dead":
@@ -159,13 +165,18 @@ class EmailOutboxWorker:
                 elif status == "pending":
                     retried += 1
                     logger.warning(
-                        "Email outbox delivery failed and was scheduled for retry; row_id=%s error_code=%s",
+                        (
+                            "Email outbox delivery failed and was scheduled for retry; "
+                            "row_id=%s error_code=%s"
+                        ),
                         message.id,
                         self._error_code(exc)[0],
                     )
                 else:
                     lease_lost += 1
-                    logger.warning("Email outbox failure could not update its lease; row_id=%s", message.id)
+                    logger.warning(
+                        "Email outbox failure could not update its lease; row_id=%s", message.id
+                    )
         return BatchResult(
             claimed=len(messages),
             sent=sent,
@@ -181,7 +192,10 @@ class EmailOutboxWorker:
             result = self.process_batch()
             if result.claimed:
                 logger.info(
-                    "Email outbox batch finished; claimed=%s sent=%s retried=%s dead=%s lease_lost=%s",
+                    (
+                        "Email outbox batch finished; claimed=%s sent=%s retried=%s "
+                        "dead=%s lease_lost=%s"
+                    ),
                     result.claimed,
                     result.sent,
                     result.retried,

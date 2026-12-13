@@ -3,8 +3,8 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from app.dependencies.services import get_customer_registration_service
-from app.services.errors import InvalidEmailVerificationTokenError
+from app.dependencies import get_customer_registration_service
+from app.errors import InvalidEmailVerificationTokenError
 from app.services.registration import RegistrationResult
 
 
@@ -130,9 +130,7 @@ def test_invalid_verification_token_returns_generic_error(
 def test_resend_verification_uses_generic_response_for_any_address(
     client: TestClient, install_registration_dependencies
 ):
-    service = FakeRegistrationService(
-        result=RegistrationResult("unknown@example.com", None, False)
-    )
+    service = FakeRegistrationService(result=RegistrationResult("unknown@example.com", None, False))
     install_registration_dependencies(service)
     response = client.post(
         "/api/v1/auth/email/resend-verification",

@@ -1,4 +1,5 @@
 """Offline contracts for transaction-scoped FEFO reserve/consume/release/expiry."""
+
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
@@ -8,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from app.core.exceptions import AppError
+from app.errors import AppError
 from app.models.inventory import InventoryMovement, InventoryReservation, OrderItemBatch
 from app.schemas.inventory_contracts import ReservationCloseCommand, StockReservationCommand
 from app.services.inventory_reservations import InventoryReservationService
@@ -19,8 +20,13 @@ EXPIRY = NOW + timedelta(minutes=30)
 
 
 def batch(id: int, qty="10", expiry=date(2026, 12, 31), status="available", variant_id=8):
-    return SimpleNamespace(id=id, variant_id=variant_id, status=status,
-                           expiry_date=expiry, remaining_quantity=Decimal(qty))
+    return SimpleNamespace(
+        id=id,
+        variant_id=variant_id,
+        status=status,
+        expiry_date=expiry,
+        remaining_quantity=Decimal(qty),
+    )
 
 
 class FakeAllocationRepo:
@@ -30,8 +36,9 @@ class FakeAllocationRepo:
         self.allocations = []
         self.movements = []
         self.actions = uow.actions
-        self.session = SimpleNamespace(get=lambda table, ident: next(
-            (r for r in self.rows if r.id == ident), None))
+        self.session = SimpleNamespace(
+            get=lambda table, ident: next((r for r in self.rows if r.id == ident), None)
+        )
 
     def get_item(self, item_id):
         self.actions.append("item_read")
@@ -43,13 +50,20 @@ class FakeAllocationRepo:
 
     def candidate_batch_ids(self, variant_id):
         self.actions.append("fefo_read")
-        return [b.id for b in sorted(
-            self.uow.batches.values(), key=lambda b: (b.expiry_date is None, b.expiry_date or date.max, b.id))
-            if b.variant_id == variant_id]
+        return [
+            b.id
+            for b in sorted(
+                self.uow.batches.values(),
+                key=lambda b: (b.expiry_date is None, b.expiry_date or date.max, b.id),
+            )
+            if b.variant_id == variant_id
+        ]
 
     def item_reservations(self, item_id):
         self.actions.append("reservation_read")
-        return sorted((r for r in self.rows if r.order_item_id == item_id), key=lambda r: (r.batch_id, r.id))
+        return sorted(
+            (r for r in self.rows if r.order_item_id == item_id), key=lambda r: (r.batch_id, r.id)
+        )
 
     def lock_item_reservations(self, item_id):
         self.actions.append("reservation_lock")
@@ -63,8 +77,9 @@ class FakeAllocationRepo:
         for r in self.rows:
             if r.status == "reserved":
                 active.setdefault(r.order_item_id, []).append(r.expires_at)
-        due = sorted((min(times), item_id) for item_id, times in active.items()
-                     if max(times) <= now)
+        due = sorted(
+            (min(times), item_id) for item_id, times in active.items() if max(times) <= now
+        )
         return [item_id for _, item_id in due[:limit]]
 
     def lock_reservation(self, ident):
@@ -106,8 +121,14 @@ class FakeWriteRepo:
 
     def active_reserved_quantity(self, batch_id):
         self.actions.append("hold_sum")
-        return sum((Decimal(r.reserved_quantity) for r in self.uow.inventory_allocations.rows
-                    if r.batch_id == batch_id and r.status == "reserved"), Decimal(0))
+        return sum(
+            (
+                Decimal(r.reserved_quantity)
+                for r in self.uow.inventory_allocations.rows
+                if r.batch_id == batch_id and r.status == "reserved"
+            ),
+            Decimal(0),
+        )
 
 
 class FakeUOW:
@@ -115,10 +136,20 @@ class FakeUOW:
         self.order = SimpleNamespace(id=31, status="pending")
         self.item = SimpleNamespace(id=51, order_id=31, variant_id=8, quantity=Decimal(quantity))
         self.extra_items = {}
-        self.variant = SimpleNamespace(id=8, is_active=True, allow_fractional_quantity=False,
-                                       product=SimpleNamespace(is_active=True, requires_expiry_tracking=False))
-        self.batches = {b.id: b for b in (batches if batches is not None else [
-            batch(70, "8", date(2026, 12, 21)), batch(71, "8", date(2026, 12, 25))])}
+        self.variant = SimpleNamespace(
+            id=8,
+            is_active=True,
+            allow_fractional_quantity=False,
+            product=SimpleNamespace(is_active=True, requires_expiry_tracking=False),
+        )
+        self.batches = {
+            b.id: b
+            for b in (
+                batches
+                if batches is not None
+                else [batch(70, "8", date(2026, 12, 21)), batch(71, "8", date(2026, 12, 25))]
+            )
+        }
         self.actions = []
         self.inventory_allocations = FakeAllocationRepo(self)
         self.inventory_writes = FakeWriteRepo(self)
@@ -142,7 +173,8 @@ class FakeUOW:
 
 def reserve(uow, qty="12", expiry=EXPIRY):
     return InventoryReservationService(uow).reserve(
-        StockReservationCommand(order_item_id=51, quantity=qty, expires_at=expiry))
+        StockReservationCommand(order_item_id=51, quantity=qty, expires_at=expiry)
+    )
 
 
 def conflict(fn, status=409):
@@ -152,12 +184,21 @@ def conflict(fn, status=409):
 
 
 def test_fefo_prefers_earliest_dated_batch_over_id_and_null_expiry():
-    u = FakeUOW("7", [batch(10, "4", date(2026, 12, 30)),
-                       batch(90, "2", date(2026, 12, 1)), batch(2, "10", None),
-                       batch(8, "3", date(2026, 12, 30))])
+    u = FakeUOW(
+        "7",
+        [
+            batch(10, "4", date(2026, 12, 30)),
+            batch(90, "2", date(2026, 12, 1)),
+            batch(2, "10", None),
+            batch(8, "3", date(2026, 12, 30)),
+        ],
+    )
     out = reserve(u, "7")
     assert [(r.batch_id, r.reserved_quantity) for r in out.reservations] == [
-        (90, Decimal("2")), (8, Decimal("3")), (10, Decimal("2"))]
+        (90, Decimal("2")),
+        (8, Decimal("3")),
+        (10, Decimal("2")),
+    ]
     locks = [x for x in u.actions if x.startswith("batch_lock:")]
     assert locks == ["batch_lock:2", "batch_lock:8", "batch_lock:10", "batch_lock:90"]
     assert u.actions.index("variant_lock") < u.actions.index("batch_lock:2")
@@ -170,7 +211,9 @@ def test_fefo_prefers_earliest_dated_batch_over_id_and_null_expiry():
 def test_fefo_ties_sorted_by_batch_id():
     u = FakeUOW("3", [batch(20, "1"), batch(8, "2"), batch(11, "3")])
     assert [(r.batch_id, r.reserved_quantity) for r in reserve(u, "3").reservations] == [
-        (8, Decimal(2)), (11, Decimal(1))]
+        (8, Decimal(2)),
+        (11, Decimal(1)),
+    ]
 
 
 def test_reservation_replay_same_expiry_does_not_duplicate():
@@ -229,19 +272,33 @@ def test_not_enough_free_stock_does_not_create_partial_holds():
 
 def test_existing_active_holds_reduce_free_capacity():
     u = FakeUOW("11")
-    old = InventoryReservation(order_item_id=101, variant_id=8, batch_id=70,
-                               reserved_quantity=Decimal("5"), expires_at=EXPIRY, status="reserved")
+    old = InventoryReservation(
+        order_item_id=101,
+        variant_id=8,
+        batch_id=70,
+        reserved_quantity=Decimal("5"),
+        expires_at=EXPIRY,
+        status="reserved",
+    )
     u.inventory_allocations.add(old)
     reserve(u, "11")
     assert [(r.batch_id, r.reserved_quantity) for r in u.inventory_allocations.rows[1:]] == [
-        (70, Decimal(3)), (71, Decimal(8))]
+        (70, Decimal(3)),
+        (71, Decimal(8)),
+    ]
     assert old.reserved_quantity == 5
 
 
 def test_past_due_holds_still_count_until_expiry_worker_closes():
     u = FakeUOW("8", [batch(70, "8")])
-    old = InventoryReservation(order_item_id=101, variant_id=8, batch_id=70,
-                               reserved_quantity=Decimal("5"), expires_at=NOW - timedelta(minutes=1), status="reserved")
+    old = InventoryReservation(
+        order_item_id=101,
+        variant_id=8,
+        batch_id=70,
+        reserved_quantity=Decimal("5"),
+        expires_at=NOW - timedelta(minutes=1),
+        status="reserved",
+    )
     u.inventory_allocations.add(old)
     u.extra_items[101] = SimpleNamespace(id=101, order_id=31, variant_id=8, quantity=Decimal("5"))
     conflict(lambda: reserve(u, "8"))
@@ -281,8 +338,16 @@ def test_fractional_variant_allows_thousandth():
 
 def test_overreserved_batch_is_reconciliation_error():
     u = FakeUOW("1", [batch(70, "1")])
-    u.inventory_allocations.add(InventoryReservation(order_item_id=999, variant_id=8, batch_id=70,
-                                         reserved_quantity=Decimal("2"), expires_at=EXPIRY, status="reserved"))
+    u.inventory_allocations.add(
+        InventoryReservation(
+            order_item_id=999,
+            variant_id=8,
+            batch_id=70,
+            reserved_quantity=Decimal("2"),
+            expires_at=EXPIRY,
+            status="reserved",
+        )
+    )
     conflict(lambda: reserve(u, "1"))
 
 
@@ -301,10 +366,10 @@ def test_consume_physically_deducts_writes_sale_ledger_and_allocation_once(statu
     first = InventoryReservationService(u).consume_order_item(51)
     assert first.changed and len(first.movements) == 2 and len(first.allocations) == 2
     assert all(r.status == "consumed" and r.closed_at == NOW for r in first.reservations)
-    assert [(m.batch_id, m.quantity_delta, m.quantity_after, m.order_id, m.order_item_id)
-            for m in first.movements] == [
-                (70, Decimal(-8), Decimal(0), 31, 51),
-                (71, Decimal(-4), Decimal(4), 31, 51)]
+    assert [
+        (m.batch_id, m.quantity_delta, m.quantity_after, m.order_id, m.order_item_id)
+        for m in first.movements
+    ] == [(70, Decimal(-8), Decimal(0), 31, 51), (71, Decimal(-4), Decimal(4), 31, 51)]
     assert sum((a.allocated_quantity for a in first.allocations), Decimal(0)) == 12
     assert all(m.movement_type == "sale" for m in first.movements)
     again = InventoryReservationService(u).consume_order_item(51)
@@ -338,8 +403,9 @@ def test_consumption_rejects_prior_allocation():
     u = FakeUOW()
     reserve(u)
     u.order.status = "confirmed"
-    u.inventory_allocations.add(OrderItemBatch(order_item_id=51, variant_id=8,
-                                               batch_id=70, allocated_quantity=Decimal(1)))
+    u.inventory_allocations.add(
+        OrderItemBatch(order_item_id=51, variant_id=8, batch_id=70, allocated_quantity=Decimal(1))
+    )
     conflict(lambda: InventoryReservationService(u).consume_order_item(51))
 
 
@@ -382,7 +448,8 @@ def test_close_command_dispatches_whole_item():
     u = FakeUOW()
     reserve(u)
     out = InventoryReservationService(u).close(
-        ReservationCloseCommand(reservation_id=1, action="released"))
+        ReservationCloseCommand(reservation_id=1, action="released")
+    )
     assert len(out.reservations) == 2
     assert all(r.status == "released" for r in out.reservations)
 
@@ -408,8 +475,10 @@ def test_expiry_batch_limit_enforced(limit):
 
 def test_reservation_commands_reject_float_unaware_time_negative_or_extra_fields():
     for kwargs in (
-        {"quantity": 1.5}, {"quantity": -2},
-        {"expires_at": datetime(2026, 12, 1)}, {"unexpected": 1},
+        {"quantity": 1.5},
+        {"quantity": -2},
+        {"expires_at": datetime(2026, 12, 1)},
+        {"unexpected": 1},
     ):
         args = {"order_item_id": 51, "quantity": "2", "expires_at": EXPIRY, **kwargs}
         with pytest.raises(ValidationError):
@@ -418,4 +487,5 @@ def test_reservation_commands_reject_float_unaware_time_negative_or_extra_fields
 
 def test_no_public_reservation_endpoint_registered():
     from app.main import create_app
-    assert all("reservation" not in path for path in create_app().openapi()['paths'])
+
+    assert all("reservation" not in path for path in create_app().openapi()["paths"])

@@ -3,11 +3,9 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
-import pytest
 from fastapi.testclient import TestClient
 
-from app.dependencies.authentication import get_current_principal
-from app.dependencies.services import get_staff_administration_service
+from app.dependencies import get_current_principal, get_staff_administration_service
 from app.services.staff_administration import StaffOperationResult, StaffPage
 
 
@@ -31,7 +29,9 @@ class FakeStaffAdministrationService:
 
     def list_staff(self, **kwargs):
         self.calls.append(("list", kwargs))
-        return StaffPage(items=[self.staff], total=1, page=kwargs["page"], page_size=kwargs["page_size"])
+        return StaffPage(
+            items=[self.staff], total=1, page=kwargs["page"], page_size=kwargs["page_size"]
+        )
 
     def create_staff(self, **kwargs):
         self.calls.append(("create", kwargs))

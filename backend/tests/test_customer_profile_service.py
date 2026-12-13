@@ -5,8 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.errors import PermissionDeniedError, ResourceNotFoundError
 from app.services.customer_profile import CustomerProfileService
-from app.services.errors import PermissionDeniedError, ResourceNotFoundError
 
 
 class FakeUserRepository:
@@ -26,7 +26,7 @@ def make_principal(*, user_id: int = 17, role: str = "customer"):  # type: ignor
 def test_customer_profile_service_returns_only_authenticated_customer_profile() -> None:
     customer = SimpleNamespace(id=17, role="customer", is_active=True, full_name="Amina Rahman")
     repository = FakeUserRepository(customer)
-    service = CustomerProfileService(repository)
+    service = CustomerProfileService(SimpleNamespace(users=repository))
 
     result = service.get_own_profile(principal=make_principal(user_id=17))
 
@@ -36,7 +36,7 @@ def test_customer_profile_service_returns_only_authenticated_customer_profile() 
 
 def test_customer_profile_service_rejects_staff_role() -> None:
     repository = FakeUserRepository(SimpleNamespace(id=17, role="manager", is_active=True))
-    service = CustomerProfileService(repository)
+    service = CustomerProfileService(SimpleNamespace(users=repository))
 
     with pytest.raises(PermissionDeniedError):
         service.get_own_profile(principal=make_principal(role="manager"))
@@ -46,7 +46,7 @@ def test_customer_profile_service_rejects_staff_role() -> None:
 
 def test_customer_profile_service_returns_not_found_for_missing_or_inactive_customer() -> None:
     repository = FakeUserRepository(None)
-    service = CustomerProfileService(repository)
+    service = CustomerProfileService(SimpleNamespace(users=repository))
 
     with pytest.raises(ResourceNotFoundError):
         service.get_own_profile(principal=make_principal(user_id=88))
@@ -102,7 +102,8 @@ def test_customer_profile_update_changes_name_and_phone_and_records_safe_audit()
     )
     repository = FakeMutableUserRepository(customer)
     uow = FakeUnitOfWork()
-    service = CustomerProfileService(repository, uow=uow)  # type: ignore[arg-type]
+    uow.users = repository
+    service = CustomerProfileService(uow)  # type: ignore[arg-type]
 
     result = service.update_own_profile(
         principal=make_principal(user_id=17),
@@ -143,11 +144,10 @@ def test_customer_profile_update_can_clear_phone_and_keeps_name_unchanged() -> N
     )
     repository = FakeMutableUserRepository(customer)
     uow = FakeUnitOfWork()
-    service = CustomerProfileService(repository, uow=uow)  # type: ignore[arg-type]
+    uow.users = repository
+    service = CustomerProfileService(uow)  # type: ignore[arg-type]
 
-    service.update_own_profile(
-        principal=make_principal(user_id=17), updates={"phone": None}
-    )
+    service.update_own_profile(principal=make_principal(user_id=17), updates={"phone": None})
 
     assert customer.full_name == "Amina Rahman"
     assert customer.phone is None
@@ -169,7 +169,8 @@ def test_customer_profile_update_does_not_reset_phone_verification_when_unchange
     )
     repository = FakeMutableUserRepository(customer)
     uow = FakeUnitOfWork()
-    service = CustomerProfileService(repository, uow=uow)  # type: ignore[arg-type]
+    uow.users = repository
+    service = CustomerProfileService(uow)  # type: ignore[arg-type]
 
     service.update_own_profile(
         principal=make_principal(user_id=17),
@@ -187,7 +188,8 @@ def test_customer_profile_update_does_not_reset_phone_verification_when_unchange
 def test_customer_profile_update_rejects_staff_before_database_access() -> None:
     repository = FakeMutableUserRepository(SimpleNamespace())
     uow = FakeUnitOfWork()
-    service = CustomerProfileService(repository, uow=uow)  # type: ignore[arg-type]
+    uow.users = repository
+    service = CustomerProfileService(uow)  # type: ignore[arg-type]
 
     with pytest.raises(PermissionDeniedError):
         service.update_own_profile(
@@ -202,7 +204,8 @@ def test_customer_profile_update_rejects_staff_before_database_access() -> None:
 def test_customer_profile_update_returns_not_found_and_rolls_back_missing_customer() -> None:
     repository = FakeMutableUserRepository(None)
     uow = FakeUnitOfWork()
-    service = CustomerProfileService(repository, uow=uow)  # type: ignore[arg-type]
+    uow.users = repository
+    service = CustomerProfileService(uow)  # type: ignore[arg-type]
 
     with pytest.raises(ResourceNotFoundError):
         service.update_own_profile(
@@ -227,7 +230,8 @@ def test_customer_profile_update_rolls_back_when_commit_fails() -> None:
     repository = FakeMutableUserRepository(customer)
     uow = FakeUnitOfWork()
     uow.fail_commit = True
-    service = CustomerProfileService(repository, uow=uow)  # type: ignore[arg-type]
+    uow.users = repository
+    service = CustomerProfileService(uow)  # type: ignore[arg-type]
 
     with pytest.raises(RuntimeError, match="database write failed"):
         service.update_own_profile(

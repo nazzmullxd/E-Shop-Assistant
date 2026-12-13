@@ -5,8 +5,11 @@ from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
-from app.dependencies.authentication import get_current_principal
-from app.dependencies.services import get_customer_email_change_service, get_session_service
+from app.dependencies import (
+    get_current_principal,
+    get_customer_email_change_service,
+    get_session_service,
+)
 
 
 class FakeCustomerEmailChangeService:
@@ -123,7 +126,11 @@ def test_email_change_request_rejects_extra_or_missing_fields(app):
         )
         extra_field = client.post(
             "/api/v1/customers/me/email-change",
-            json={"new_email": "new@example.com", "current_password": "password", "role": "manager"},
+            json={
+                "new_email": "new@example.com",
+                "current_password": "password",
+                "role": "manager",
+            },
         )
         invalid_email = client.post(
             "/api/v1/customers/me/email-change",

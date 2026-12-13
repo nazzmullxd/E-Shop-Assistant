@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import (
+    CHAR,
     BigInteger,
     Boolean,
-    CHAR,
     CheckConstraint,
     ForeignKey,
     Identity,
@@ -24,11 +25,19 @@ from sqlalchemy.types import DateTime
 
 from app.db.base import Base
 
+if TYPE_CHECKING:
+    from app.models.commerce import Cart, Order
+    from app.models.delivery import CustomerAddress
+    from app.models.support import SupportTicket
+
 
 class User(Base):
     __tablename__ = "users"
     __table_args__ = (
-        CheckConstraint("role IN ('customer', 'support', 'inventory', 'manager', 'super_admin')", name="role_allowed"),
+        CheckConstraint(
+            "role IN ('customer', 'support', 'inventory', 'manager', 'super_admin')",
+            name="role_allowed",
+        ),
         Index(
             "uq_users_email_lower",
             text("LOWER(BTRIM(email))"),
@@ -54,18 +63,30 @@ class User(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     phone_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
 
     addresses: Mapped[list[CustomerAddress]] = relationship(back_populates="user")
     sessions: Mapped[list[UserSession]] = relationship(back_populates="user")
     password_reset_tokens: Mapped[list[PasswordResetToken]] = relationship(back_populates="user")
-    email_verification_tokens: Mapped[list[EmailVerificationToken]] = relationship(back_populates="user")
-    email_change_requests: Mapped[list[CustomerEmailChangeRequest]] = relationship(back_populates="user")
+    email_verification_tokens: Mapped[list[EmailVerificationToken]] = relationship(
+        back_populates="user"
+    )
+    email_change_requests: Mapped[list[CustomerEmailChangeRequest]] = relationship(
+        back_populates="user"
+    )
     staff_invitations: Mapped[list[StaffInvitation]] = relationship(back_populates="user")
     carts: Mapped[list[Cart]] = relationship(back_populates="user")
-    orders: Mapped[list[Order]] = relationship(back_populates="customer", foreign_keys="Order.customer_id")
-    support_tickets: Mapped[list[SupportTicket]] = relationship(back_populates="customer", foreign_keys="SupportTicket.customer_id")
+    orders: Mapped[list[Order]] = relationship(
+        back_populates="customer", foreign_keys="Order.customer_id"
+    )
+    support_tickets: Mapped[list[SupportTicket]] = relationship(
+        back_populates="customer", foreign_keys="SupportTicket.customer_id"
+    )
 
 
 class PasswordResetToken(Base):
@@ -77,7 +98,9 @@ class PasswordResetToken(Base):
     token_hash: Mapped[str] = mapped_column(CHAR(64), nullable=False, unique=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
 
     user: Mapped[User] = relationship(back_populates="password_reset_tokens")
 
@@ -106,7 +129,9 @@ class UserSession(Base):
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     user_agent: Mapped[str | None] = mapped_column(Text)
     ip_address: Mapped[str | None] = mapped_column(INET)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
 
     user: Mapped[User] = relationship(back_populates="sessions")
     refresh_tokens: Mapped[list[UserSessionRefreshToken]] = relationship(
@@ -170,6 +195,7 @@ class EmailVerificationToken(Base):
 
     user: Mapped[User] = relationship(back_populates="email_verification_tokens")
 
+
 class StaffInvitation(Base):
     """One-time invitation for a newly provisioned staff account."""
 
@@ -205,7 +231,6 @@ class StaffInvitation(Base):
     )
 
     user: Mapped[User] = relationship(back_populates="staff_invitations")
-
 
 
 class CustomerEmailChangeRequest(Base):

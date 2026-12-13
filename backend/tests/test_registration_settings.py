@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from pydantic import SecretStr
 
-from app.core.config import Settings
+from app.config import Settings
 
 
 def test_production_rejects_console_email_delivery():

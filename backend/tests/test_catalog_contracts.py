@@ -13,10 +13,10 @@ from app.schemas.catalog_admin import (
     CategoryUpdateRequest,
     ProductAvailabilityUpdateRequest,
     ProductCreateRequest,
+    ProductImageMetadataUpdateRequest,
     ProductUpdateRequest,
     VariantCreateRequest,
     VariantUpdateRequest,
-    ProductImageMetadataUpdateRequest,
 )
 from app.security.permissions import Permission, role_has_permission
 
@@ -29,10 +29,16 @@ def test_category_product_variant_and_image_admin_endpoints_registered(client: T
     assert set(paths["/api/v1/admin/catalog/products/{product_id}"]) == {"get", "patch"}
     assert set(paths["/api/v1/admin/catalog/products/{product_id}/availability"]) == {"patch"}
     assert set(paths["/api/v1/admin/catalog/products/{product_id}/variants"]) == {"get", "post"}
-    assert set(paths["/api/v1/admin/catalog/products/{product_id}/variants/{variant_id}"]) == {"get", "patch"}
+    assert set(paths["/api/v1/admin/catalog/products/{product_id}/variants/{variant_id}"]) == {
+        "get",
+        "patch",
+    }
     # Phase 8 Part 5 now registers the planned image endpoints.
     assert set(paths["/api/v1/admin/catalog/products/{product_id}/images"]) == {"get", "post"}
-    assert set(paths["/api/v1/admin/catalog/products/{product_id}/images/{image_id}"]) == {"patch", "delete"}
+    assert set(paths["/api/v1/admin/catalog/products/{product_id}/images/{image_id}"]) == {
+        "patch",
+        "delete",
+    }
 
 
 def test_public_catalog_routes_remain_get_only(client: TestClient) -> None:
@@ -105,9 +111,13 @@ def test_product_status_requires_explicit_boolean() -> None:
 
 def _variant_data(**overrides: object) -> dict[str, object]:
     data: dict[str, object] = {
-        "sku": " SKU-01 ", "variant_name": " 500 g ", "unit_code": "pack",
-        "package_content_quantity": "500.000", "package_content_unit_code": "g",
-        "price": "64.50", "compare_at_price": "70.00",
+        "sku": " SKU-01 ",
+        "variant_name": " 500 g ",
+        "unit_code": "pack",
+        "package_content_quantity": "500.000",
+        "package_content_unit_code": "g",
+        "price": "64.50",
+        "compare_at_price": "70.00",
     }
     data.update(overrides)
     return data
@@ -120,15 +130,18 @@ def test_variant_create_contract_defaults_and_normalization() -> None:
     assert req.is_active is False
 
 
-@pytest.mark.parametrize("change", [
-    {"unit_code": "pack", "package_content_quantity": None},
-    {"unit_code": "piece", "package_content_unit_code": None},
-    {"price": "-1"},
-    {"price": "1.999"},
-    {"compare_at_price": "60.00"},
-    {"sku": "  "},
-    {"unit_code": "unknown"},
-])
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"unit_code": "pack", "package_content_quantity": None},
+        {"unit_code": "piece", "package_content_unit_code": None},
+        {"price": "-1"},
+        {"price": "1.999"},
+        {"compare_at_price": "60.00"},
+        {"sku": "  "},
+        {"unit_code": "unknown"},
+    ],
+)
 def test_variant_rejects_invalid_invariants(change: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         VariantCreateRequest(**_variant_data(**change))
@@ -148,15 +161,18 @@ def test_image_metadata_is_strict_and_bounded() -> None:
         ProductImageMetadataUpdateRequest(alt_text="a" * 256)
 
 
-@pytest.mark.parametrize("cls,payload", [
-    (CategoryUpdateRequest, {"is_active": None}),
-    (CategoryUpdateRequest, {"name": None}),
-    (ProductUpdateRequest, {"name": None}),
-    (ProductUpdateRequest, {"is_featured": None}),
-    (VariantUpdateRequest, {"price": None}),
-    (VariantUpdateRequest, {"sku": None}),
-    (ProductImageMetadataUpdateRequest, {"is_primary": None}),
-])
+@pytest.mark.parametrize(
+    "cls,payload",
+    [
+        (CategoryUpdateRequest, {"is_active": None}),
+        (CategoryUpdateRequest, {"name": None}),
+        (ProductUpdateRequest, {"name": None}),
+        (ProductUpdateRequest, {"is_featured": None}),
+        (VariantUpdateRequest, {"price": None}),
+        (VariantUpdateRequest, {"sku": None}),
+        (ProductImageMetadataUpdateRequest, {"is_primary": None}),
+    ],
+)
 def test_patch_rejects_null_for_non_nullable_columns(cls, payload):
     with pytest.raises(ValidationError):
         cls(**payload)

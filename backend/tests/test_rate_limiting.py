@@ -8,8 +8,8 @@ from pydantic import SecretStr
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import OperationalError
 
-from app.core.config import Settings
-from app.services.errors import RateLimitExceededError
+from app.config import Settings
+from app.errors import RateLimitExceededError
 from app.services.rate_limiting import RateLimitRule, RateLimitService
 
 

@@ -5,8 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.errors import InvalidRefreshTokenError
 from app.security.tokens import IssuedAccessToken, IssuedRefreshToken, hash_refresh_token
-from app.services.errors import InvalidRefreshTokenError
 from app.services.authentication import RefreshService
 
 

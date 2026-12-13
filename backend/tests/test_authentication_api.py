@@ -6,9 +6,9 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from app.dependencies.services import get_login_service
+from app.dependencies import get_login_service
+from app.errors import AuthenticationFailedError
 from app.security.tokens import IssuedAccessToken, IssuedRefreshToken
-from app.services.errors import AuthenticationFailedError
 from app.services.authentication import LoginResult
 
 
@@ -131,9 +131,7 @@ def test_login_returns_generic_unauthorized_error(
     assert "set-cookie" not in response.headers
 
 
-def test_customer_login_rejects_malformed_email(
-    client: TestClient, install_login_service
-) -> None:  # type: ignore[no-untyped-def]
+def test_customer_login_rejects_malformed_email(client: TestClient, install_login_service) -> None:  # type: ignore[no-untyped-def]
     install_login_service(FakeLoginService(role="customer"))
     response = client.post(
         "/api/v1/auth/customer/login",
@@ -143,9 +141,7 @@ def test_customer_login_rejects_malformed_email(
     assert response.json()["error"]["code"] == "VALIDATION_ERROR"
 
 
-def test_login_rejects_unexpected_request_fields(
-    client: TestClient, install_login_service
-) -> None:  # type: ignore[no-untyped-def]
+def test_login_rejects_unexpected_request_fields(client: TestClient, install_login_service) -> None:  # type: ignore[no-untyped-def]
     install_login_service(FakeLoginService(role="customer"))
     response = client.post(
         "/api/v1/auth/customer/login",
@@ -161,9 +157,9 @@ def test_login_rejects_unexpected_request_fields(
 def test_production_refresh_cookie_is_secure() -> None:
     from pydantic import SecretStr
 
-    from app.core.config import Settings
+    from app.config import Settings
+    from app.dependencies import get_rate_limit_service
     from app.main import create_app
-    from app.dependencies.services import get_rate_limit_service
 
     production_settings = Settings(
         _env_file=None,
@@ -178,7 +174,9 @@ def test_production_refresh_cookie_is_secure() -> None:
         email_outbox_encryption_key=SecretStr("MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY"),
     )
     production_app = create_app(production_settings)
-    production_app.dependency_overrides[get_login_service] = lambda: FakeLoginService(role="customer")
+    production_app.dependency_overrides[get_login_service] = lambda: FakeLoginService(
+        role="customer"
+    )
     production_app.dependency_overrides[get_rate_limit_service] = lambda: type(
         "NoOpRateLimiter", (), {"enforce": lambda self, rules, request_id=None: None}
     )()

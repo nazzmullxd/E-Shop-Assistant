@@ -12,7 +12,7 @@ sys.path.insert(0, str(BACKEND_ROOT))
 
 from sqlalchemy import create_engine, delete, func, select  # noqa: E402
 
-from app.core.config import get_settings  # noqa: E402
+from app.config import get_settings  # noqa: E402
 from app.models.email_outbox import EmailOutboxMessage  # noqa: E402
 
 
@@ -29,9 +29,13 @@ def main() -> int:
     engine = create_engine(settings.database_url.get_secret_value(), pool_pre_ping=True)
     try:
         with engine.begin() as connection:
-            eligible = select(func.count()).select_from(EmailOutboxMessage).where(
-                EmailOutboxMessage.status == "sent",
-                EmailOutboxMessage.sent_at < cutoff,
+            eligible = (
+                select(func.count())
+                .select_from(EmailOutboxMessage)
+                .where(
+                    EmailOutboxMessage.status == "sent",
+                    EmailOutboxMessage.sent_at < cutoff,
+                )
             )
             count = int(connection.scalar(eligible) or 0)
             print(f"Eligible sent messages older than {args.retention_days} days: {count}")

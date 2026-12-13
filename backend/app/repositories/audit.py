@@ -34,5 +34,9 @@ class AuditLogRepository(BaseRepository[AuditLog]):
             filters.append(AuditLog.created_at >= from_date)
         if to_date is not None:
             filters.append(AuditLog.created_at < to_date)
-        return self._filtered_page(and_(*filters), offset=offset, limit=limit,
-                                   order_by=(AuditLog.created_at.desc(), AuditLog.id.desc()))
+        return self._filtered_page(
+            and_(*filters),
+            offset=offset,
+            limit=limit,
+            order_by=(AuditLog.created_at.desc(), AuditLog.id.desc()),
+        )

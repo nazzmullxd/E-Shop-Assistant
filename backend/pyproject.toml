@@ -51,7 +51,13 @@ markers = [
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+# Applied revisions are immutable history; lint maintained migration tooling instead.
+extend-exclude = ["**/alembic/versions/**"]
+force-exclude = true
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 ignore = ["B008"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]

@@ -21,13 +21,15 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
+.cache/
+.turbo/
 .coverage
+.coverage.*
+coverage/
 htmlcov/
 *.py[cod]
 *.tsbuildinfo
 .vercel/
-web/public/_compat/
-web/public/legacy-route-bridge.mjs
 *.log
 .vscode/
 .idea/

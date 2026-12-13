@@ -5,17 +5,17 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.security.tokens import (
-    generate_customer_email_change_token,
-    hash_customer_email_change_token,
-)
-from app.services.customer_profile import CustomerEmailChangeService
-from app.services.errors import (
+from app.errors import (
     AuthenticationFailedError,
     CustomerEmailChangeDeliveryUnavailableError,
     InvalidCustomerEmailChangeTokenError,
 )
 from app.security.passwords import PasswordCheck
+from app.security.tokens import (
+    generate_customer_email_change_token,
+    hash_customer_email_change_token,
+)
+from app.services.customer_profile import CustomerEmailChangeService
 
 
 class FakeUserRepository:
@@ -26,7 +26,12 @@ class FakeUserRepository:
 
     def get_active_customer_by_id_for_update(self, user_id):
         self.locked_ids.append(user_id)
-        if self.customer and self.customer.id == user_id and self.customer.is_active and self.customer.role == "customer":
+        if (
+            self.customer
+            and self.customer.id == user_id
+            and self.customer.is_active
+            and self.customer.role == "customer"
+        ):
             return self.customer
         return None
 
@@ -60,16 +65,26 @@ class FakeEmailChangeRepository:
         return self.get_by_hash(token_hash)
 
     def get_pending_by_email_for_update(self, *, email):
-        return next((
-            row for row in self.rows
-            if row.requested_email.casefold() == email.casefold()
-            and row.consumed_at is None and row.revoked_at is None
-        ), None)
+        return next(
+            (
+                row
+                for row in self.rows
+                if row.requested_email.casefold() == email.casefold()
+                and row.consumed_at is None
+                and row.revoked_at is None
+            ),
+            None,
+        )
 
     def revoke_expired_for_email(self, *, email, revoked_at):
         count = 0
         for row in self.rows:
-            if row.requested_email.casefold() == email.casefold() and row.consumed_at is None and row.revoked_at is None and row.expires_at <= revoked_at:
+            if (
+                row.requested_email.casefold() == email.casefold()
+                and row.consumed_at is None
+                and row.revoked_at is None
+                and row.expires_at <= revoked_at
+            ):
                 row.revoked_at = revoked_at
                 count += 1
         return count
@@ -77,7 +92,12 @@ class FakeEmailChangeRepository:
     def revoke_pending_for_user(self, *, user_id, revoked_at, exclude_request_id=None):
         count = 0
         for row in self.rows:
-            if row.user_id == user_id and row.id != exclude_request_id and row.consumed_at is None and row.revoked_at is None:
+            if (
+                row.user_id == user_id
+                and row.id != exclude_request_id
+                and row.consumed_at is None
+                and row.revoked_at is None
+            ):
                 row.revoked_at = revoked_at
                 count += 1
         return count
@@ -257,8 +277,12 @@ def test_request_returns_generic_ineligible_result_when_email_belongs_to_another
 def test_request_revokes_previous_pending_request_before_issuing_new_one():
     customer = make_customer()
     old = SimpleNamespace(
-        id=4, user_id=17, requested_email="older@example.com",
-        consumed_at=None, revoked_at=None, expires_at=NOW + timedelta(minutes=5),
+        id=4,
+        user_id=17,
+        requested_email="older@example.com",
+        consumed_at=None,
+        revoked_at=None,
+        expires_at=NOW + timedelta(minutes=5),
     )
     uow = FakeUnitOfWork(customer, rows=[old])
     service = make_service(uow)
@@ -317,9 +341,7 @@ def test_verify_changes_email_only_after_token_and_notifies_old_address():
     outbox = FakeOutboxService()
     service = make_service(uow, outbox=outbox)
 
-    result = service.verify_email_change(
-        principal=make_principal(), raw_token=token, now=NOW
-    )
+    result = service.verify_email_change(principal=make_principal(), raw_token=token, now=NOW)
 
     assert result.user is customer
     assert result.revoked_session_count == 2
@@ -329,9 +351,9 @@ def test_verify_changes_email_only_after_token_and_notifies_old_address():
     assert request.consumed_at == NOW
     assert uow.email_verification_tokens.invalidated == [{"user_id": 17, "used_at": NOW}]
     assert uow.user_sessions.calls[0]["current_session_id"] == 81
-    assert outbox.messages == [{
-        "template": "customer_email_changed", "recipient": "old@example.com", "token": None
-    }]
+    assert outbox.messages == [
+        {"template": "customer_email_changed", "recipient": "old@example.com", "token": None}
+    ]
     assert uow.audit_logs.events[-1].action == "auth.customer.email_change.completed"
     assert uow.commits == 1
 
@@ -340,9 +362,13 @@ def test_verify_rejects_replay_and_does_not_change_email():
     customer = make_customer()
     token = generate_customer_email_change_token()
     request = SimpleNamespace(
-        id=22, user_id=17, requested_email="new@example.com",
+        id=22,
+        user_id=17,
+        requested_email="new@example.com",
         token_hash=hash_customer_email_change_token(token),
-        expires_at=NOW + timedelta(minutes=10), consumed_at=NOW, revoked_at=None,
+        expires_at=NOW + timedelta(minutes=10),
+        consumed_at=NOW,
+        revoked_at=None,
     )
     uow = FakeUnitOfWork(customer, rows=[request])
     service = make_service(uow)
@@ -359,9 +385,13 @@ def test_verify_rejects_token_owned_by_another_customer():
     customer = make_customer()
     token = generate_customer_email_change_token()
     request = SimpleNamespace(
-        id=22, user_id=29, requested_email="new@example.com",
+        id=22,
+        user_id=29,
+        requested_email="new@example.com",
         token_hash=hash_customer_email_change_token(token),
-        expires_at=NOW + timedelta(minutes=10), consumed_at=None, revoked_at=None,
+        expires_at=NOW + timedelta(minutes=10),
+        consumed_at=None,
+        revoked_at=None,
     )
     uow = FakeUnitOfWork(customer, rows=[request])
     service = make_service(uow)
@@ -375,9 +405,13 @@ def test_verify_rejects_expired_token():
     customer = make_customer()
     token = generate_customer_email_change_token()
     request = SimpleNamespace(
-        id=22, user_id=17, requested_email="new@example.com",
+        id=22,
+        user_id=17,
+        requested_email="new@example.com",
         token_hash=hash_customer_email_change_token(token),
-        expires_at=NOW - timedelta(seconds=1), consumed_at=None, revoked_at=None,
+        expires_at=NOW - timedelta(seconds=1),
+        consumed_at=None,
+        revoked_at=None,
     )
     uow = FakeUnitOfWork(customer, rows=[request])
     service = make_service(uow)
@@ -392,9 +426,13 @@ def test_verify_rejects_address_claimed_by_another_user_after_request():
     other = SimpleNamespace(id=29, email="new@example.com")
     token = generate_customer_email_change_token()
     request = SimpleNamespace(
-        id=22, user_id=17, requested_email="new@example.com",
+        id=22,
+        user_id=17,
+        requested_email="new@example.com",
         token_hash=hash_customer_email_change_token(token),
-        expires_at=NOW + timedelta(minutes=10), consumed_at=None, revoked_at=None,
+        expires_at=NOW + timedelta(minutes=10),
+        consumed_at=None,
+        revoked_at=None,
     )
     uow = FakeUnitOfWork(customer, rows=[request], other_users=[other])
     service = make_service(uow)
@@ -408,9 +446,13 @@ def test_verify_rolls_back_if_transaction_commit_fails():
     customer = make_customer()
     token = generate_customer_email_change_token()
     request = SimpleNamespace(
-        id=22, user_id=17, requested_email="new@example.com",
+        id=22,
+        user_id=17,
+        requested_email="new@example.com",
         token_hash=hash_customer_email_change_token(token),
-        expires_at=NOW + timedelta(minutes=10), consumed_at=None, revoked_at=None,
+        expires_at=NOW + timedelta(minutes=10),
+        consumed_at=None,
+        revoked_at=None,
     )
     uow = FakeUnitOfWork(customer, rows=[request], fail_commit=True)
     service = make_service(uow)

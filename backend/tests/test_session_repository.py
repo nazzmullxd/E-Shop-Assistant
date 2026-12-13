@@ -10,6 +10,7 @@ from app.repositories.identity import UserSessionRepository
 class CapturingSession:
     def __init__(self) -> None:
         self.statement = None
+
     def execute(self, statement):  # noqa: ANN001, ANN201
         self.statement = statement
         return type(

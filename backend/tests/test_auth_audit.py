@@ -37,7 +37,9 @@ def test_auth_audit_stores_only_allowlisted_metadata_and_coarse_client_details()
         actor_user_id=21,
         session_id=91,
         ip_address="192.0.2.123",
-        user_agent="Mozilla/5.0 (Windows NT 10.0; Win64) AppleWebKit/537.36 Chrome/130.0 Safari/537.36",
+        user_agent=(
+            "Mozilla/5.0 (Windows NT 10.0; Win64) AppleWebKit/537.36 Chrome/130.0 Safari/537.36"
+        ),
         metadata={
             "outcome": "success",
             "role": "customer",

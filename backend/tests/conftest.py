@@ -9,7 +9,7 @@ from pydantic import SecretStr
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
-from app.core.config import Settings
+from app.config import Settings
 from app.db.session import get_db
 from app.main import create_app
 

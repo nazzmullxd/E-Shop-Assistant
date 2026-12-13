@@ -2,15 +2,14 @@ from __future__ import annotations
 
 import pytest
 
+from app.errors import PermissionDeniedError
 from app.security.permissions import (
     Permission,
     ensure_role_has_any_permission,
     ensure_role_has_permissions,
-    ensure_resource_owner,
     permissions_for_role,
     role_has_permission,
 )
-from app.services.errors import PermissionDeniedError
 
 
 def test_customer_receives_only_customer_owned_permissions() -> None:
@@ -95,13 +94,19 @@ def test_unknown_permission_fails_closed() -> None:
 def test_service_permission_guard_requires_all_permissions() -> None:
     ensure_role_has_permissions("manager", Permission.ORDERS_READ, Permission.PAYMENTS_READ)
     with pytest.raises(PermissionDeniedError):
-        ensure_role_has_permissions("inventory", Permission.INVENTORY_ADJUST, Permission.PAYMENTS_READ)
+        ensure_role_has_permissions(
+            "inventory", Permission.INVENTORY_ADJUST, Permission.PAYMENTS_READ
+        )
 
 
 def test_service_permission_guard_supports_any_permission() -> None:
-    ensure_role_has_any_permission("support", Permission.SUPPORT_TICKETS_READ, Permission.INVENTORY_ADJUST)
+    ensure_role_has_any_permission(
+        "support", Permission.SUPPORT_TICKETS_READ, Permission.INVENTORY_ADJUST
+    )
     with pytest.raises(PermissionDeniedError):
-        ensure_role_has_any_permission("customer", Permission.PAYMENTS_READ, Permission.INVENTORY_ADJUST)
+        ensure_role_has_any_permission(
+            "customer", Permission.PAYMENTS_READ, Permission.INVENTORY_ADJUST
+        )
 
 
 def test_permission_guards_reject_empty_policy() -> None:
@@ -109,35 +114,6 @@ def test_permission_guards_reject_empty_policy() -> None:
         ensure_role_has_permissions("manager")
     with pytest.raises(ValueError):
         ensure_role_has_any_permission("manager")
-
-
-def test_customer_can_access_owned_resource_with_matching_own_permission() -> None:
-    ensure_resource_owner(
-        actor_id=15,
-        resource_owner_id=15,
-        role="customer",
-        own_permission=Permission.CUSTOMER_ORDERS_READ_OWN,
-    )
-
-
-def test_customer_cannot_access_another_customers_resource() -> None:
-    with pytest.raises(PermissionDeniedError):
-        ensure_resource_owner(
-            actor_id=15,
-            resource_owner_id=16,
-            role="customer",
-            own_permission=Permission.CUSTOMER_ORDERS_READ_OWN,
-        )
-
-
-def test_staff_role_cannot_use_customer_ownership_bypass() -> None:
-    with pytest.raises(PermissionDeniedError):
-        ensure_resource_owner(
-            actor_id=15,
-            resource_owner_id=15,
-            role="support",
-            own_permission=Permission.CUSTOMER_ORDERS_READ_OWN,
-        )
 
 
 def test_authentication_audit_read_is_super_admin_only() -> None:

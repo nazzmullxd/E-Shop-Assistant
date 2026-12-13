@@ -6,9 +6,9 @@ from types import SimpleNamespace
 import pytest
 from pydantic import SecretStr
 
-from app.core.config import Settings
+from app.config import Settings
+from app.errors import ResourceNotFoundError
 from app.security.tokens import TokenService
-from app.services.errors import ResourceNotFoundError
 from app.services.sessions import SessionService
 
 
@@ -83,7 +83,9 @@ def session_fixture():
 
 def test_session_history_is_scoped_to_the_requested_user(session_fixture):
     now, _, uow, service = session_fixture
-    result = service.list_sessions(user_id=12, page=2, page_size=10, status_filter="revoked", now=now)
+    result = service.list_sessions(
+        user_id=12, page=2, page_size=10, status_filter="revoked", now=now
+    )
     assert result.total == 1
     assert result.items[0].id == 81
     assert result.page == 2

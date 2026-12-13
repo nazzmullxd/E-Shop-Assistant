@@ -6,23 +6,32 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.repositories.audit import AuditLogRepository
+from app.repositories.cart import CartRepository
+from app.repositories.catalog import (
+    CategoryRepository,
+    ProductImageRepository,
+    ProductRepository,
+    ProductVariantRepository,
+)
+from app.repositories.customer_assistant import CustomerAssistantRepository
+from app.repositories.delivery import (
+    CustomerAddressRepository,
+    DeliveryZoneCoverageRepository,
+    DeliveryZoneRepository,
+)
 from app.repositories.email_outbox import EmailOutboxRepository
-from app.repositories.catalog import CategoryRepository, ProductRepository, ProductVariantRepository, ProductImageRepository
-from app.repositories.delivery import CustomerAddressRepository, DeliveryZoneCoverageRepository, DeliveryZoneRepository
 from app.repositories.identity import (
-    EmailVerificationTokenRepository,
     CustomerEmailChangeRequestRepository,
+    EmailVerificationTokenRepository,
     PasswordResetTokenRepository,
+    StaffInvitationRepository,
     UserRepository,
     UserSessionRefreshTokenRepository,
     UserSessionRepository,
-    StaffInvitationRepository,
 )
-from app.repositories.inventory import InventoryWriteRepository, InventoryAllocationRepository
-from app.repositories.orders import OrderRepository
-from app.repositories.cart import CartRepository
+from app.repositories.inventory import InventoryAllocationRepository, InventoryWriteRepository
 from app.repositories.knowledge import KnowledgeArticleRepository
-from app.repositories.customer_assistant import CustomerAssistantRepository
+from app.repositories.orders import OrderRepository
 from app.repositories.support import SupportRepository
 
 
@@ -83,7 +92,7 @@ class SqlAlchemyUnitOfWork:
         """Send pending statements to PostgreSQL without ending the transaction."""
         self.session.flush()
 
-    def __enter__(self) -> "SqlAlchemyUnitOfWork":
+    def __enter__(self) -> SqlAlchemyUnitOfWork:
         return self
 
     def __exit__(self, exc_type, exc_value, traceback) -> bool:  # type: ignore[no-untyped-def]

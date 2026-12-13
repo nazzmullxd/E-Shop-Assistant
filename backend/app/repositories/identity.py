@@ -9,23 +9,34 @@ from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.models.identity import (
-    EmailVerificationToken,
     CustomerEmailChangeRequest,
+    EmailVerificationToken,
     PasswordResetToken,
+    StaffInvitation,
     User,
     UserSession,
     UserSessionRefreshToken,
-    StaffInvitation,
 )
 from app.repositories.base import BaseRepository
 
+TokenModel = TypeVar(
+    "TokenModel",
+    PasswordResetToken,
+    EmailVerificationToken,
+    StaffInvitation,
+    CustomerEmailChangeRequest,
+    UserSessionRefreshToken,
+)
 
-TokenModel = TypeVar("TokenModel", PasswordResetToken, EmailVerificationToken,
-                     StaffInvitation, CustomerEmailChangeRequest, UserSessionRefreshToken)
 
-
-def _token_by_hash(session: Session, model: type[TokenModel], token_hash: str, *,
-                   lock: bool = False, refresh: bool = False) -> TokenModel | None:
+def _token_by_hash(
+    session: Session,
+    model: type[TokenModel],
+    token_hash: str,
+    *,
+    lock: bool = False,
+    refresh: bool = False,
+) -> TokenModel | None:
     statement = select(model).where(model.token_hash == token_hash)
     if lock:
         statement = statement.with_for_update()
@@ -34,12 +45,20 @@ def _token_by_hash(session: Session, model: type[TokenModel], token_hash: str, *
     return session.scalar(statement)
 
 
-def _invalidate_tokens(session: Session, model: type[PasswordResetToken] | type[EmailVerificationToken], *,
-                       user_id: int, used_at: datetime, exclude_token_id: int | None = None) -> int:
+def _invalidate_tokens(
+    session: Session,
+    model: type[PasswordResetToken] | type[EmailVerificationToken],
+    *,
+    user_id: int,
+    used_at: datetime,
+    exclude_token_id: int | None = None,
+) -> int:
     statement = update(model).where(model.user_id == user_id, model.used_at.is_(None))
     if exclude_token_id is not None:
         statement = statement.where(model.id != exclude_token_id)
-    result = session.execute(statement.values(used_at=used_at).execution_options(synchronize_session=False))
+    result = session.execute(
+        statement.values(used_at=used_at).execution_options(synchronize_session=False)
+    )
     return int(result.rowcount or 0)
 
 
@@ -70,22 +89,6 @@ class UserRepository(BaseRepository[User]):
         statement = select(User).where(func.lower(func.btrim(User.username)) == normalized)
         return self.session.scalar(statement)
 
-    def get_by_login_identifier(self, identifier: str) -> User | None:
-        """Resolve a normalized email or username only when it is unambiguous."""
-        normalized = identifier.strip().lower()
-        statement = (
-            select(User)
-            .where(
-                or_(
-                    func.lower(func.btrim(User.email)) == normalized,
-                    func.lower(func.btrim(User.username)) == normalized,
-                )
-            )
-            .limit(2)
-        )
-        matches = list(self.session.scalars(statement).all())
-        return matches[0] if len(matches) == 1 else None
-
     def get_active_by_id(self, user_id: int) -> User | None:
         statement = select(User).where(User.id == user_id, User.is_active.is_(True))
         return self.session.scalar(statement)
@@ -102,20 +105,23 @@ class UserRepository(BaseRepository[User]):
     @staticmethod
     def _active_customer_statement(user_id: int):
         return select(User).where(
-            User.id == user_id, User.role == "customer", User.is_active.is_(True),
+            User.id == user_id,
+            User.role == "customer",
+            User.is_active.is_(True),
         )
 
     def get_active_customer_by_id_for_update(self, user_id: int) -> User | None:
         """Lock the authenticated customer's row before applying profile changes."""
-        return self.session.scalar(self._active_customer_statement(user_id)
-                                   .with_for_update().execution_options(populate_existing=True))
+        return self.session.scalar(
+            self._active_customer_statement(user_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
 
     def get_by_email_for_update(self, email: str) -> User | None:
         normalized = email.strip().lower()
         statement = (
-            select(User)
-            .where(func.lower(func.btrim(User.email)) == normalized)
-            .with_for_update()
+            select(User).where(func.lower(func.btrim(User.email)) == normalized).with_for_update()
         )
         return self.session.scalar(statement)
 
@@ -152,8 +158,10 @@ class UserRepository(BaseRepository[User]):
         self.session.execute(select(func.pg_advisory_xact_lock(2_026_111_809)))
 
     def count_active_super_admins(self) -> int:
-        statement = select(func.count()).select_from(User).where(
-            User.role == "super_admin", User.is_active.is_(True)
+        statement = (
+            select(func.count())
+            .select_from(User)
+            .where(User.role == "super_admin", User.is_active.is_(True))
         )
         return int(self.session.scalar(statement) or 0)
 
@@ -187,8 +195,12 @@ class UserRepository(BaseRepository[User]):
                         User.email.ilike(pattern),
                     )
                 )
-        return self._filtered_page(and_(*filters), offset=offset, limit=limit,
-                                   order_by=(User.created_at.desc(), User.id.desc()))
+        return self._filtered_page(
+            and_(*filters),
+            offset=offset,
+            limit=limit,
+            order_by=(User.created_at.desc(), User.id.desc()),
+        )
 
 
 class PasswordResetTokenRepository(BaseRepository[PasswordResetToken]):
@@ -202,7 +214,9 @@ class PasswordResetTokenRepository(BaseRepository[PasswordResetToken]):
         return _token_by_hash(self.session, PasswordResetToken, token_hash, lock=True)
 
     def invalidate_active_for_user(self, *, user_id: int, used_at: datetime) -> int:
-        return _invalidate_tokens(self.session, PasswordResetToken, user_id=user_id, used_at=used_at)
+        return _invalidate_tokens(
+            self.session, PasswordResetToken, user_id=user_id, used_at=used_at
+        )
 
 
 class UserSessionRepository(BaseRepository[UserSession]):
@@ -256,8 +270,12 @@ class UserSessionRepository(BaseRepository[UserSession]):
         elif status_filter != "all":
             raise ValueError("Unsupported session status filter.")
 
-        return self._filtered_page(and_(*filters), offset=offset, limit=limit,
-                                   order_by=(UserSession.created_at.desc(), UserSession.id.desc()))
+        return self._filtered_page(
+            and_(*filters),
+            offset=offset,
+            limit=limit,
+            order_by=(UserSession.created_at.desc(), UserSession.id.desc()),
+        )
 
     def get_owned_by_id_for_update(self, *, user_id: int, session_id: int) -> UserSession | None:
         """Lock a session only when it belongs to the requesting account."""
@@ -324,8 +342,13 @@ class EmailVerificationTokenRepository(BaseRepository[EmailVerificationToken]):
     def invalidate_active_for_user(
         self, *, user_id: int, used_at: datetime, exclude_token_id: int | None = None
     ) -> int:
-        return _invalidate_tokens(self.session, EmailVerificationToken, user_id=user_id,
-                                  used_at=used_at, exclude_token_id=exclude_token_id)
+        return _invalidate_tokens(
+            self.session,
+            EmailVerificationToken,
+            user_id=user_id,
+            used_at=used_at,
+            exclude_token_id=exclude_token_id,
+        )
 
 
 class StaffInvitationRepository(BaseRepository[StaffInvitation]):
@@ -377,11 +400,11 @@ class CustomerEmailChangeRequestRepository(BaseRepository[CustomerEmailChangeReq
         return _token_by_hash(self.session, CustomerEmailChangeRequest, token_hash)
 
     def get_by_hash_for_update(self, token_hash: str) -> CustomerEmailChangeRequest | None:
-        return _token_by_hash(self.session, CustomerEmailChangeRequest, token_hash, lock=True, refresh=True)
+        return _token_by_hash(
+            self.session, CustomerEmailChangeRequest, token_hash, lock=True, refresh=True
+        )
 
-    def get_pending_by_email_for_update(
-        self, *, email: str
-    ) -> CustomerEmailChangeRequest | None:
+    def get_pending_by_email_for_update(self, *, email: str) -> CustomerEmailChangeRequest | None:
         normalized = email.strip().lower()
         statement = (
             select(CustomerEmailChangeRequest)

@@ -6,14 +6,13 @@ import jwt
 import pytest
 from pydantic import SecretStr
 
-from app.core.config import Settings
+from app.config import Settings
 from app.security import tokens as token_primitives
 from app.security.tokens import (
     InvalidAccessTokenError,
     TokenConfigurationError,
     TokenService,
     hash_refresh_token,
-    verify_refresh_token,
 )
 
 TEST_SECRET = "test-only-signing-secret-with-at-least-64-bytes-for-HMAC-tests"
@@ -185,20 +184,16 @@ def test_refresh_tokens_are_random_and_only_hash_is_persisted(tokens: TokenServi
     assert first.token_hash == hash_refresh_token(first.token)
     assert len(first.token_hash) == 64
     assert first.token_hash != first.token
-    assert verify_refresh_token(first.token, first.token_hash)
-    assert not verify_refresh_token(second.token, first.token_hash)
+    assert second.token_hash != first.token_hash
     assert first.expires_at > datetime.now(UTC)
 
 
-def test_refresh_token_hash_is_deterministic_and_verification_is_safe() -> None:
+def test_refresh_token_hash_is_deterministic_and_changes_with_input() -> None:
     raw = "rt_" + "a" * 60
     digest = hash_refresh_token(raw)
 
     assert digest == hash_refresh_token(raw)
-    assert verify_refresh_token(raw, digest)
-    assert not verify_refresh_token("", digest)
-    assert not verify_refresh_token(raw, "not-a-hash")
-    assert not verify_refresh_token(raw + "x", digest)
+    assert hash_refresh_token(raw + "x") != digest
 
 
 def test_hash_refresh_token_rejects_bad_input() -> None:
@@ -243,13 +238,38 @@ def test_only_hs256_is_accepted_as_configured_algorithm() -> None:
         Settings(_env_file=None, auth_jwt_algorithm="HS384")
 
 
-@pytest.mark.parametrize("prefix, generate, digest, purpose", [
-    ("ev", token_primitives.generate_email_verification_token, token_primitives.hash_email_verification_token, "Verification"),
-    ("pr", token_primitives.generate_password_reset_token, token_primitives.hash_password_reset_token, "Password reset"),
-    ("si", token_primitives.generate_staff_invitation_token, token_primitives.hash_staff_invitation_token, "Staff invitation"),
-    ("ec", token_primitives.generate_customer_email_change_token, token_primitives.hash_customer_email_change_token, "Email-change"),
-])
-def test_consolidated_opaque_tokens_preserve_existing_digest_and_boundaries(prefix, generate, digest, purpose):
+@pytest.mark.parametrize(
+    "prefix, generate, digest, purpose",
+    [
+        (
+            "ev",
+            token_primitives.generate_email_verification_token,
+            token_primitives.hash_email_verification_token,
+            "Verification",
+        ),
+        (
+            "pr",
+            token_primitives.generate_password_reset_token,
+            token_primitives.hash_password_reset_token,
+            "Password reset",
+        ),
+        (
+            "si",
+            token_primitives.generate_staff_invitation_token,
+            token_primitives.hash_staff_invitation_token,
+            "Staff invitation",
+        ),
+        (
+            "ec",
+            token_primitives.generate_customer_email_change_token,
+            token_primitives.hash_customer_email_change_token,
+            "Email-change",
+        ),
+    ],
+)
+def test_consolidated_opaque_tokens_preserve_existing_digest_and_boundaries(
+    prefix, generate, digest, purpose
+):
     import hashlib
 
     token = generate()

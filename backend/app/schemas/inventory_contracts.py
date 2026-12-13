@@ -22,9 +22,7 @@ from pydantic import (
     model_validator,
 )
 
-
 from app.schemas.catalog import PaginationMeta
-
 
 PositiveQuantity = Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=3)]
 SignedQuantity = Annotated[Decimal, Field(max_digits=12, decimal_places=3)]
@@ -39,7 +37,9 @@ _BATCH_CODE_RE = re.compile(r"^[A-Z0-9][A-Z0-9._-]*$")
 class _InventoryContract(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    @field_validator("quantity", "reserved_quantity", "quantity_delta", check_fields=False, mode="before")
+    @field_validator(
+        "quantity", "reserved_quantity", "quantity_delta", check_fields=False, mode="before"
+    )
     @classmethod
     def reject_binary_floats(cls, value: object) -> object:
         """Require integer, Decimal or decimal-string quantities, not binary floats."""
@@ -130,15 +130,6 @@ class ReservationCloseCommand(_InventoryContract):
     action: ReservationCloseKind
 
 
-class InventoryBatchListQuery(_InventoryContract):
-    """Proposed inventory reporting query parameters (Part 9.5)."""
-
-    page: int = Field(default=1, ge=1)
-    per_page: int = Field(default=20, ge=1, le=100)
-    status: BatchStatus | None = None
-    expiring_before: date | None = None
-
-
 class InventoryMovementListQuery(_InventoryContract):
     """Proposed staff-only ledger query filters (Part 9.5)."""
 
@@ -151,7 +142,11 @@ class InventoryMovementListQuery(_InventoryContract):
 
     @model_validator(mode="after")
     def check_date_range(self) -> InventoryMovementListQuery:
-        if self.from_date is not None and self.to_date is not None and self.from_date > self.to_date:
+        if (
+            self.from_date is not None
+            and self.to_date is not None
+            and self.from_date > self.to_date
+        ):
             raise ValueError("from_date must not be after to_date.")
         return self
 
@@ -180,8 +175,15 @@ class InventoryMovementRead(_InventoryContract):
     variant_id: int
     batch_id: int
     movement_type: Literal[
-        "opening_balance", "receipt", "sale", "adjustment_in", "adjustment_out",
-        "cancellation_return", "return_received", "damage", "expiry_writeoff",
+        "opening_balance",
+        "receipt",
+        "sale",
+        "adjustment_in",
+        "adjustment_out",
+        "cancellation_return",
+        "return_received",
+        "damage",
+        "expiry_writeoff",
     ]
     quantity_delta: SignedQuantity
     quantity_after: NonNegativeQuantity
@@ -265,8 +267,8 @@ class InventoryMovementPage(BaseModel):
 
 
 class InventoryAlertRead(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    kind: Literal['low_stock', 'expiring', 'expired', 'quarantined']
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["low_stock", "expiring", "expired", "quarantined"]
     variant_id: int
     batch_id: int | None
     quantity: Decimal
@@ -288,9 +290,16 @@ class InventoryReconciliationRead(BaseModel):
     last_quantity_after: Decimal | None
     reserved_quantity: Decimal
     stale_reserved_quantity: Decimal
-    issues: list[Literal['missing_ledger', 'ledger_balance_mismatch', 'over_reserved',
-                         'closed_with_stock', 'available_but_expired',
-                         'stale_reservation']]
+    issues: list[
+        Literal[
+            "missing_ledger",
+            "ledger_balance_mismatch",
+            "over_reserved",
+            "closed_with_stock",
+            "available_but_expired",
+            "stale_reservation",
+        ]
+    ]
 
 
 class InventoryReconciliationPage(BaseModel):

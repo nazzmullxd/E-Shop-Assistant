@@ -8,9 +8,12 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from app.dependencies.authentication import get_current_principal
-from app.dependencies.services import get_customer_address_service, get_session_service
-from app.services.errors import ResourceNotFoundError
+from app.dependencies import (
+    get_current_principal,
+    get_customer_address_service,
+    get_session_service,
+)
+from app.errors import ResourceNotFoundError
 
 
 class FakeService:
@@ -29,11 +32,18 @@ class FakeService:
         if self.not_found:
             raise ResourceNotFoundError("Saved address")
         return SimpleNamespace(
-            id=address_id, user_id=principal.user.id, label="Home",
-            recipient_name="Amina", phone="+8801700000000",
-            address_line1="Private Street", address_line2=None,
-            area=None, city="Dhaka", postal_code=None,
-            delivery_instructions=None, is_default=True,
+            id=address_id,
+            user_id=principal.user.id,
+            label="Home",
+            recipient_name="Amina",
+            phone="+8801700000000",
+            address_line1="Private Street",
+            address_line2=None,
+            area=None,
+            city="Dhaka",
+            postal_code=None,
+            delivery_instructions=None,
+            is_default=True,
             created_at=datetime(2026, 11, 18, tzinfo=UTC),
             updated_at=datetime(2026, 11, 18, tzinfo=UTC),
         )
@@ -86,10 +96,13 @@ def test_staff_cannot_delete_or_select_default(app, role):
     app.dependency_overrides.clear()
 
 
-@pytest.mark.parametrize("method,path", [
-    ("delete", "/api/v1/customers/me/addresses/41"),
-    ("put", "/api/v1/customers/me/addresses/42/default"),
-])
+@pytest.mark.parametrize(
+    "method,path",
+    [
+        ("delete", "/api/v1/customers/me/addresses/41"),
+        ("put", "/api/v1/customers/me/addresses/42/default"),
+    ],
+)
 def test_unknown_and_other_customer_ids_return_same_404(app, method, path):
     service = FakeService()
     service.not_found = True
@@ -100,15 +113,20 @@ def test_unknown_and_other_customer_ids_return_same_404(app, method, path):
     assert unknown.status_code == foreign.status_code == 404
     assert unknown.json()["error"]["code"] == foreign.json()["error"]["code"]
     assert unknown.json()["error"]["message"] == foreign.json()["error"]["message"]
-    assert unknown.headers["cache-control"] == foreign.headers["cache-control"] == "private, no-store"
+    assert (
+        unknown.headers["cache-control"] == foreign.headers["cache-control"] == "private, no-store"
+    )
     app.dependency_overrides.clear()
 
 
-@pytest.mark.parametrize("method,path", [
-    ("delete", "/api/v1/customers/me/addresses/0"),
-    ("put", "/api/v1/customers/me/addresses/-1/default"),
-    ("delete", "/api/v1/customers/me/addresses/nan"),
-])
+@pytest.mark.parametrize(
+    "method,path",
+    [
+        ("delete", "/api/v1/customers/me/addresses/0"),
+        ("put", "/api/v1/customers/me/addresses/-1/default"),
+        ("delete", "/api/v1/customers/me/addresses/nan"),
+    ],
+)
 def test_invalid_ids_rejected_before_service(app, method, path):
     service = FakeService()
     setup_auth(app, service)
@@ -120,10 +138,13 @@ def test_invalid_ids_rejected_before_service(app, method, path):
     app.dependency_overrides.clear()
 
 
-@pytest.mark.parametrize("method,path", [
-    ("delete", "/api/v1/customers/me/addresses/41"),
-    ("put", "/api/v1/customers/me/addresses/41/default"),
-])
+@pytest.mark.parametrize(
+    "method,path",
+    [
+        ("delete", "/api/v1/customers/me/addresses/41"),
+        ("put", "/api/v1/customers/me/addresses/41/default"),
+    ],
+)
 def test_unauthenticated_requests_are_rejected(app, method, path):
     app.dependency_overrides[get_session_service] = lambda: object()
     with TestClient(app) as client:

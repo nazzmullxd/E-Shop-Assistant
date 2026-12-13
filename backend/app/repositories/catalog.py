@@ -49,8 +49,14 @@ class CategoryRepository(BaseRepository[Category]):
         return self.session.scalar(select(Category).where(Category.slug == slug))
 
     def list_admin(
-        self, *, offset: int, limit: int, search: str | None,
-        is_active: bool | None, parent_id: int | None, sort_by: str,
+        self,
+        *,
+        offset: int,
+        limit: int,
+        search: str | None,
+        is_active: bool | None,
+        parent_id: int | None,
+        sort_by: str,
     ) -> tuple[list[Category], int]:
         conditions = []
         if search:
@@ -72,9 +78,11 @@ class CategoryRepository(BaseRepository[Category]):
         return list(records), int(count or 0)
 
     def get_children(self, parent_id: int) -> list[Category]:
-        return list(self.session.scalars(
-            select(Category).where(Category.parent_id == parent_id).order_by(Category.id)
-        ).all())
+        return list(
+            self.session.scalars(
+                select(Category).where(Category.parent_id == parent_id).order_by(Category.id)
+            ).all()
+        )
 
     def get_active_by_slug(self, slug: str) -> Category | None:
         statement = select(Category).where(
@@ -111,8 +119,7 @@ class CategoryRepository(BaseRepository[Category]):
             .order_by(Category.sort_order, Category.name, Category.id)
         )
         return [
-            (category, int(count or 0))
-            for category, count in self.session.execute(statement).all()
+            (category, int(count or 0)) for category, count in self.session.execute(statement).all()
         ]
 
     def list_active_children(self, parent_id: int) -> list[Category]:
@@ -162,9 +169,15 @@ class ProductRepository(BaseRepository[Product]):
         return self.session.scalar(select(Product).where(Product.slug == slug))
 
     def list_admin(
-        self, *, offset: int, limit: int, search: str | None = None,
-        category_id: int | None = None, is_active: bool | None = None,
-        is_featured: bool | None = None, sort_by: str = "newest",
+        self,
+        *,
+        offset: int,
+        limit: int,
+        search: str | None = None,
+        category_id: int | None = None,
+        is_active: bool | None = None,
+        is_featured: bool | None = None,
+        sort_by: str = "newest",
     ) -> tuple[list[Product], int]:
         conditions = []
         if search:
@@ -182,9 +195,13 @@ class ProductRepository(BaseRepository[Product]):
         }[sort_by]
         base = select(Product).where(*conditions)
         count = self.session.scalar(select(func.count(Product.id)).where(*conditions))
-        records = self.session.scalars(
-            base.options(*self._admin_options()).order_by(*ordering).offset(offset).limit(limit)
-        ).unique().all()
+        records = (
+            self.session.scalars(
+                base.options(*self._admin_options()).order_by(*ordering).offset(offset).limit(limit)
+            )
+            .unique()
+            .all()
+        )
         return list(records), int(count or 0)
 
     @staticmethod
@@ -226,9 +243,14 @@ class ProductRepository(BaseRepository[Product]):
 
         normalized_search = search.strip() if search else ""
         if normalized_search:
-            statement = statement.where(_literal_search(
-                normalized_search, Product.name, Product.brand, Product.description,
-            ))
+            statement = statement.where(
+                _literal_search(
+                    normalized_search,
+                    Product.name,
+                    Product.brand,
+                    Product.description,
+                )
+            )
 
         if featured is not None:
             statement = statement.where(Product.is_featured.is_(featured))
@@ -351,19 +373,25 @@ class ProductVariantRepository(BaseRepository[ProductVariant]):
         super().__init__(session, ProductVariant)
 
     def list_for_product(self, product_id: int) -> list[ProductVariant]:
-        return list(self.session.scalars(
-            select(ProductVariant)
-            .where(ProductVariant.product_id == product_id)
-            .order_by(ProductVariant.is_default.desc(), ProductVariant.id)
-        ).all())
+        return list(
+            self.session.scalars(
+                select(ProductVariant)
+                .where(ProductVariant.product_id == product_id)
+                .order_by(ProductVariant.is_default.desc(), ProductVariant.id)
+            ).all()
+        )
 
     def get_for_product(self, product_id: int, variant_id: int) -> ProductVariant | None:
-        return self.session.scalar(select(ProductVariant).where(
-            ProductVariant.product_id == product_id,
-            ProductVariant.id == variant_id,
-        ))
+        return self.session.scalar(
+            select(ProductVariant).where(
+                ProductVariant.product_id == product_id,
+                ProductVariant.id == variant_id,
+            )
+        )
 
-    def get_conflicting_sku(self, sku: str, *, exclude_id: int | None = None) -> ProductVariant | None:
+    def get_conflicting_sku(
+        self, sku: str, *, exclude_id: int | None = None
+    ) -> ProductVariant | None:
         query = select(ProductVariant).where(
             func.lower(func.btrim(ProductVariant.sku)) == sku.lower()
         )
@@ -371,7 +399,9 @@ class ProductVariantRepository(BaseRepository[ProductVariant]):
             query = query.where(ProductVariant.id != exclude_id)
         return self.session.scalar(query)
 
-    def get_conflicting_barcode(self, barcode: str, *, exclude_id: int | None = None) -> ProductVariant | None:
+    def get_conflicting_barcode(
+        self, barcode: str, *, exclude_id: int | None = None
+    ) -> ProductVariant | None:
         # Case-sensitive per the existing PostgreSQL barcode unique index.
         # Normalize surrounding whitespace for all new writes and account for
         # whitespace in historical rows when checking at the service boundary.
@@ -386,26 +416,38 @@ class ProductImageRepository(BaseRepository[ProductImage]):
         super().__init__(session, ProductImage)
 
     def list_for_product(self, product_id: int) -> list[ProductImage]:
-        return list(self.session.scalars(
-            select(ProductImage).where(ProductImage.product_id == product_id)
-            .order_by(ProductImage.sort_order, ProductImage.id)
-        ).all())
+        return list(
+            self.session.scalars(
+                select(ProductImage)
+                .where(ProductImage.product_id == product_id)
+                .order_by(ProductImage.sort_order, ProductImage.id)
+            ).all()
+        )
 
     def get_for_product(self, product_id: int, image_id: int) -> ProductImage | None:
-        return self.session.scalar(select(ProductImage).where(
-            ProductImage.product_id == product_id, ProductImage.id == image_id,
-        ))
+        return self.session.scalar(
+            select(ProductImage).where(
+                ProductImage.product_id == product_id,
+                ProductImage.id == image_id,
+            )
+        )
 
     def get_public_image(self, image_id: int) -> ProductImage | None:
         return self.session.scalar(
-            select(ProductImage).join(Product, ProductImage.product_id == Product.id)
+            select(ProductImage)
+            .join(Product, ProductImage.product_id == Product.id)
             .where(ProductImage.id == image_id, *public_product_filters())
         )
 
     def count_key_references(self, key: str) -> int:
-        return int(self.session.scalar(select(func.count(ProductImage.id)).where(
-            ProductImage.storage_key == key,
-        )) or 0)
+        return int(
+            self.session.scalar(
+                select(func.count(ProductImage.id)).where(
+                    ProductImage.storage_key == key,
+                )
+            )
+            or 0
+        )
 
     def all_managed_keys(self) -> set[str]:
         return set(self.session.scalars(select(ProductImage.storage_key)).all())

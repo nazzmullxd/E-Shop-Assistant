@@ -1,4 +1,5 @@
 """Public support and staff knowledge contracts."""
+
 from datetime import datetime
 from typing import Literal
 

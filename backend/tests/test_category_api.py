@@ -8,18 +8,29 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from app.dependencies.authentication import get_current_principal
-from app.dependencies.services import get_category_administration_service, get_session_service
-from app.services.errors import ResourceNotFoundError
+from app.dependencies import (
+    get_category_administration_service,
+    get_current_principal,
+    get_session_service,
+)
+from app.errors import ResourceNotFoundError
 
 NOW = datetime(2026, 11, 18, tzinfo=UTC)
 
 
 def item(category_id=10):
     return SimpleNamespace(
-        id=category_id, parent_id=None, name="Fresh", slug="fresh",
-        description=None, image_url=None, sort_order=0, is_featured=False,
-        is_active=False, created_at=NOW, updated_at=NOW,
+        id=category_id,
+        parent_id=None,
+        name="Fresh",
+        slug="fresh",
+        description=None,
+        image_url=None,
+        sort_order=0,
+        is_featured=False,
+        is_active=False,
+        created_at=NOW,
+        updated_at=NOW,
     )
 
 
@@ -30,7 +41,9 @@ class FakeService:
 
     def list_categories(self, **kwargs):
         self.calls.append(("list", kwargs))
-        return SimpleNamespace(items=[item()], total=1, page=kwargs["page"], page_size=kwargs["page_size"])
+        return SimpleNamespace(
+            items=[item()], total=1, page=kwargs["page"], page_size=kwargs["page_size"]
+        )
 
     def get_category(self, **kwargs):
         self.calls.append(("get", kwargs))
@@ -48,7 +61,9 @@ class FakeService:
 
 
 def auth(app, service, role="manager"):
-    app.dependency_overrides[get_current_principal] = lambda: SimpleNamespace(user=SimpleNamespace(id=9, role=role))
+    app.dependency_overrides[get_current_principal] = lambda: SimpleNamespace(
+        user=SimpleNamespace(id=9, role=role)
+    )
     app.dependency_overrides[get_category_administration_service] = lambda: service
 
 
@@ -73,8 +88,12 @@ def test_authorized_category_create_and_update(app, role):
     fake = FakeService()
     auth(app, fake, role)
     with TestClient(app) as client:
-        created = client.post("/api/v1/admin/catalog/categories", json={"name": "Fresh", "slug": "fresh"})
-        updated = client.patch("/api/v1/admin/catalog/categories/10", json={"name": "  Fresh   Food "})
+        created = client.post(
+            "/api/v1/admin/catalog/categories", json={"name": "Fresh", "slug": "fresh"}
+        )
+        updated = client.patch(
+            "/api/v1/admin/catalog/categories/10", json={"name": "  Fresh   Food "}
+        )
     assert created.status_code == 201 and updated.status_code == 200
     assert fake.calls[0][1]["payload"].is_active is False
     assert fake.calls[1][1]["payload"].name == "Fresh Food"
@@ -87,7 +106,9 @@ def test_mutations_forbidden_even_when_read_access_exists(app, role):
     fake = FakeService()
     auth(app, fake, role)
     with TestClient(app) as client:
-        create = client.post("/api/v1/admin/catalog/categories", json={"name": "Fresh", "slug": "fresh"})
+        create = client.post(
+            "/api/v1/admin/catalog/categories", json={"name": "Fresh", "slug": "fresh"}
+        )
         update = client.patch("/api/v1/admin/catalog/categories/10", json={"name": "Changed"})
     assert create.status_code == update.status_code == 403
     assert fake.calls == []
@@ -113,14 +134,17 @@ def test_missing_bearer_returns_401(app):
     app.dependency_overrides.clear()
 
 
-@pytest.mark.parametrize("path,method,payload", [
-    ("/api/v1/admin/catalog/categories", "post", {"name": "Fresh", "slug": "BadSlug"}),
-    ("/api/v1/admin/catalog/categories/10", "patch", {"slug": "changed"}),
-    ("/api/v1/admin/catalog/categories/10", "patch", {"name": None}),
-    ("/api/v1/admin/catalog/categories/10", "patch", {"is_active": None}),
-    ("/api/v1/admin/catalog/categories/0", "patch", {"name": "Fresh"}),
-    ("/api/v1/admin/catalog/categories/10", "patch", {"bad_field": "x"}),
-])
+@pytest.mark.parametrize(
+    "path,method,payload",
+    [
+        ("/api/v1/admin/catalog/categories", "post", {"name": "Fresh", "slug": "BadSlug"}),
+        ("/api/v1/admin/catalog/categories/10", "patch", {"slug": "changed"}),
+        ("/api/v1/admin/catalog/categories/10", "patch", {"name": None}),
+        ("/api/v1/admin/catalog/categories/10", "patch", {"is_active": None}),
+        ("/api/v1/admin/catalog/categories/0", "patch", {"name": "Fresh"}),
+        ("/api/v1/admin/catalog/categories/10", "patch", {"bad_field": "x"}),
+    ],
+)
 def test_invalid_inputs_return_422_without_service_call(app, path, method, payload):
     fake = FakeService()
     auth(app, fake)
@@ -131,7 +155,15 @@ def test_invalid_inputs_return_422_without_service_call(app, path, method, paylo
     app.dependency_overrides.clear()
 
 
-@pytest.mark.parametrize("path", ["/api/v1/admin/catalog/categories?page=0", "/api/v1/admin/catalog/categories?page_size=101", "/api/v1/admin/catalog/categories?sort_by=wrong", "/api/v1/admin/catalog/categories/0"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/v1/admin/catalog/categories?page=0",
+        "/api/v1/admin/catalog/categories?page_size=101",
+        "/api/v1/admin/catalog/categories?sort_by=wrong",
+        "/api/v1/admin/catalog/categories/0",
+    ],
+)
 def test_invalid_read_parameters_return_422(app, path):
     fake = FakeService()
     auth(app, fake)

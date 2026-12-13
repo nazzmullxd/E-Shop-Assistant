@@ -7,7 +7,6 @@ opaque values; only their SHA-256 hashes should be persisted in user_sessions.
 from __future__ import annotations
 
 import hashlib
-import hmac
 import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -15,9 +14,11 @@ from typing import Any
 from uuid import uuid4
 
 import jwt
-from app.core.config import Settings
 
-ALLOWED_ROLES = frozenset({"customer", "support", "inventory", "manager", "super_admin"})
+from app.config import Settings
+from app.security.permissions import STAFF_ROLES
+
+ALLOWED_ROLES = STAFF_ROLES | {"customer"}
 OPAQUE_TOKEN_MIN_LENGTH = 32
 OPAQUE_TOKEN_MAX_LENGTH = 512
 
@@ -111,18 +112,9 @@ def generate_customer_email_change_token() -> str:
 
 
 def hash_customer_email_change_token(raw_token: str) -> str:
-    return _hash_opaque_token(raw_token, "Email-change", type_error="Email-change token has an invalid length.")
-
-
-def verify_refresh_token(raw_token: str, stored_hash: str) -> bool:
-    """Compare a presented refresh token with its persisted hash safely."""
-    if not isinstance(stored_hash, str) or len(stored_hash.strip()) != 64:
-        return False
-    try:
-        candidate = hash_refresh_token(raw_token)
-    except ValueError:
-        return False
-    return hmac.compare_digest(candidate, stored_hash.strip().lower())
+    return _hash_opaque_token(
+        raw_token, "Email-change", type_error="Email-change token has an invalid length."
+    )
 
 
 class TokenService:
@@ -148,10 +140,6 @@ class TokenService:
     @property
     def access_token_lifetime_seconds(self) -> int:
         return int(self._access_ttl.total_seconds())
-
-    @property
-    def refresh_token_lifetime(self) -> timedelta:
-        return self._refresh_ttl
 
     def issue_access_token(
         self,
@@ -211,8 +199,16 @@ class TokenService:
                 audience=self._audience,
                 options={
                     "require": [
-                        "iss", "aud", "sub", "sid", "role", "jti",
-                        "token_use", "iat", "nbf", "exp",
+                        "iss",
+                        "aud",
+                        "sub",
+                        "sid",
+                        "role",
+                        "jti",
+                        "token_use",
+                        "iat",
+                        "nbf",
+                        "exp",
                     ]
                 },
             )

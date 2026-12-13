@@ -9,10 +9,10 @@ from pydantic import EmailStr, TypeAdapter, ValidationError
 from sqlalchemy.exc import IntegrityError
 
 from app.db.unit_of_work import SqlAlchemyUnitOfWork
+from app.errors import BusinessConflictError
 from app.models.audit import AuditLog
 from app.models.identity import User
 from app.security.passwords import PasswordManager
-from app.services.errors import BusinessConflictError
 
 
 class SuperAdminBootstrapService:
@@ -22,19 +22,21 @@ class SuperAdminBootstrapService:
         self.uow = uow
         self.passwords = passwords
 
-    def bootstrap(
-        self, *, full_name: str, username: str, email: str, password: str
-    ) -> User:
+    def bootstrap(self, *, full_name: str, username: str, email: str, password: str) -> User:
         normalized_name = " ".join(full_name.split())
         normalized_username = username.strip().lower()
         try:
             normalized_email = str(TypeAdapter(EmailStr).validate_python(email.strip().lower()))
         except ValidationError as exc:
-            raise ValueError("A valid email address is required for the first Super Admin.") from exc
+            raise ValueError(
+                "A valid email address is required for the first Super Admin."
+            ) from exc
         if not normalized_name or len(normalized_name) > 150:
             raise ValueError("Full name must contain between 1 and 150 characters.")
         if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{2,63}", normalized_username):
-            raise ValueError("Username must contain 3-64 letters, digits, dots, underscores or hyphens.")
+            raise ValueError(
+                "Username must contain 3-64 letters, digits, dots, underscores or hyphens."
+            )
 
         now = datetime.now(UTC)
         try:
@@ -44,8 +46,10 @@ class SuperAdminBootstrapService:
                 raise BusinessConflictError(
                     "A Super Admin account already exists; first-admin bootstrap is disabled."
                 )
-            pending_email_change = self.uow.customer_email_change_requests.get_pending_by_email_for_update(
-                email=normalized_email
+            pending_email_change = (
+                self.uow.customer_email_change_requests.get_pending_by_email_for_update(
+                    email=normalized_email
+                )
             )
             if pending_email_change is not None:
                 if pending_email_change.expires_at <= now:
@@ -98,7 +102,9 @@ class SuperAdminBootstrapService:
             self.uow.rollback()
             constraint = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
             if constraint in {"uq_users_email_lower", "uq_users_username_lower"}:
-                raise BusinessConflictError("The email address or username is already in use.") from None
+                raise BusinessConflictError(
+                    "The email address or username is already in use."
+                ) from None
             raise
         except Exception:
             self.uow.rollback()

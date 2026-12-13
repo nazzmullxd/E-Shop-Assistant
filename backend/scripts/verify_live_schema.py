@@ -14,17 +14,29 @@ from sqlalchemy import CheckConstraint, UniqueConstraint, create_engine, inspect
 from sqlalchemy.dialects import postgresql  # noqa: E402
 from sqlalchemy.engine import Connection  # noqa: E402
 
-from app.core.config import get_settings  # noqa: E402
-from app.db.base import Base  # noqa: E402
 import app.models  # noqa: E402,F401
+from app.config import get_settings  # noqa: E402
+from app.db.base import Base  # noqa: E402
 
 APP_SCHEMA = "public"
 EXPECTED_VIEW = "variant_inventory_availability"
 VERSION_TABLE = "alembic_version"
-PHASE6_ADDED_TABLES = {"user_session_refresh_tokens", "email_verification_tokens", "staff_invitations", "auth_rate_limit_buckets", "email_outbox_messages"}
-PHASE7_ADDED_TABLES = {"customer_email_change_requests", "delivery_zone_coverages"}
-PHASE9_ADDED_TABLES = {"inventory_operation_requests"}
-MVP_PART07_ADDED_TABLES = {"ai_conversations", "ai_conversation_messages", "customer_ai_usage"}
+# Tables added by Alembic after the SQL bootstrap. The baseline verifier must
+# exclude all of them before stamping the intentionally empty first revision.
+POST_BASELINE_TABLES = {
+    "user_session_refresh_tokens",
+    "email_verification_tokens",
+    "staff_invitations",
+    "auth_rate_limit_buckets",
+    "email_outbox_messages",
+    "customer_email_change_requests",
+    "delivery_zone_coverages",
+    "inventory_operation_requests",
+    "checkout_requests",
+    "ai_conversations",
+    "ai_conversation_messages",
+    "customer_ai_usage",
+}
 PHASE6_ADDED_INDEXES = {"idx_audit_logs_action_created", "idx_audit_logs_actor_created"}
 
 
@@ -39,7 +51,9 @@ def _normal_action(value: str | None) -> str | None:
     return None if normalized in {"NO ACTION", "NOACTION"} else normalized
 
 
-def _foreign_key_contract_from_metadata(table) -> set[tuple[tuple[str, ...], str, tuple[str, ...], str | None]]:
+def _foreign_key_contract_from_metadata(
+    table,
+) -> set[tuple[tuple[str, ...], str, tuple[str, ...], str | None]]:
     result = set()
     for constraint in table.foreign_key_constraints:
         result.add(
@@ -53,7 +67,9 @@ def _foreign_key_contract_from_metadata(table) -> set[tuple[tuple[str, ...], str
     return result
 
 
-def _foreign_key_contract_from_inspector(items: list[dict[str, Any]]) -> set[tuple[tuple[str, ...], str, tuple[str, ...], str | None]]:
+def _foreign_key_contract_from_inspector(
+    items: list[dict[str, Any]],
+) -> set[tuple[tuple[str, ...], str, tuple[str, ...], str | None]]:
     result = set()
     for item in items:
         options = item.get("options") or {}
@@ -107,7 +123,7 @@ def compare_live_schema(
     problems: list[str] = []
     expected_tables = set(Base.metadata.tables)
     if not include_phase6:
-        expected_tables -= PHASE6_ADDED_TABLES | PHASE7_ADDED_TABLES | PHASE9_ADDED_TABLES | MVP_PART07_ADDED_TABLES
+        expected_tables -= POST_BASELINE_TABLES
     actual_tables = set(inspector.get_table_names(schema=schema)) - {VERSION_TABLE}
 
     for name in sorted(expected_tables - actual_tables):
@@ -117,7 +133,9 @@ def compare_live_schema(
 
     for table_name in sorted(expected_tables & actual_tables):
         table = Base.metadata.tables[table_name]
-        reflected_columns = {column["name"]: column for column in inspector.get_columns(table_name, schema=schema)}
+        reflected_columns = {
+            column["name"]: column for column in inspector.get_columns(table_name, schema=schema)
+        }
         expected_columns = set(table.columns.keys())
 
         for column_name in sorted(expected_columns - set(reflected_columns)):
@@ -132,65 +150,86 @@ def compare_live_schema(
             actual_type = _compiled_type(actual["type"])
             if expected_type != actual_type:
                 problems.append(
-                    f"Type mismatch: {table_name}.{column_name}: ORM={expected_type}, DB={actual_type}"
+                    f"Type mismatch: {table_name}.{column_name}: "
+                    f"ORM={expected_type}, DB={actual_type}"
                 )
             if bool(expected.nullable) != bool(actual.get("nullable")):
                 problems.append(
-                    f"Nullability mismatch: {table_name}.{column_name}: ORM nullable={expected.nullable}, DB nullable={actual.get('nullable')}"
+                    f"Nullability mismatch: {table_name}.{column_name}: "
+                    f"ORM nullable={expected.nullable}, DB nullable={actual.get('nullable')}"
                 )
             expected_identity = expected.identity is not None
             actual_identity = actual.get("identity") is not None
             if expected_identity != actual_identity:
                 problems.append(
-                    f"Identity mismatch: {table_name}.{column_name}: ORM={expected_identity}, DB={actual_identity}"
+                    f"Identity mismatch: {table_name}.{column_name}: "
+                    f"ORM={expected_identity}, DB={actual_identity}"
                 )
             expected_default = expected.server_default is not None
             actual_default = actual.get("default") is not None
             if expected_default != actual_default and not (expected_identity and actual_identity):
                 problems.append(
-                    f"Server-default presence mismatch: {table_name}.{column_name}: ORM={expected_default}, DB={actual_default}"
+                    f"Server-default presence mismatch: {table_name}.{column_name}: "
+                    f"ORM={expected_default}, DB={actual_default}"
                 )
 
         expected_pk = tuple(column.name for column in table.primary_key.columns)
-        actual_pk = tuple((inspector.get_pk_constraint(table_name, schema=schema).get("constrained_columns") or ()))
+        actual_pk = tuple(
+            inspector.get_pk_constraint(table_name, schema=schema).get("constrained_columns") or ()
+        )
         if expected_pk != actual_pk:
-            problems.append(f"Primary-key mismatch: {table_name}: ORM={expected_pk}, DB={actual_pk}")
+            problems.append(
+                f"Primary-key mismatch: {table_name}: ORM={expected_pk}, DB={actual_pk}"
+            )
 
         expected_fks = _foreign_key_contract_from_metadata(table)
-        actual_fks = _foreign_key_contract_from_inspector(inspector.get_foreign_keys(table_name, schema=schema))
+        actual_fks = _foreign_key_contract_from_inspector(
+            inspector.get_foreign_keys(table_name, schema=schema)
+        )
         if expected_fks != actual_fks:
             problems.append(
-                f"Foreign-key mismatch: {table_name}: missing={sorted(expected_fks - actual_fks)}, unexpected={sorted(actual_fks - expected_fks)}"
+                f"Foreign-key mismatch: {table_name}: "
+                f"missing={sorted(expected_fks - actual_fks)}, "
+                f"unexpected={sorted(actual_fks - expected_fks)}"
             )
 
         expected_unique = _unique_contract_from_metadata(table)
-        actual_unique = _unique_contract_from_inspector(inspector.get_unique_constraints(table_name, schema=schema))
+        actual_unique = _unique_contract_from_inspector(
+            inspector.get_unique_constraints(table_name, schema=schema)
+        )
         if expected_unique != actual_unique:
             problems.append(
-                f"Unique-constraint mismatch: {table_name}: missing={sorted(expected_unique - actual_unique)}, unexpected={sorted(actual_unique - expected_unique)}"
+                f"Unique-constraint mismatch: {table_name}: "
+                f"missing={sorted(expected_unique - actual_unique)}, "
+                f"unexpected={sorted(actual_unique - expected_unique)}"
             )
 
         expected_checks = _check_count_from_metadata(table)
         actual_checks = len(inspector.get_check_constraints(table_name, schema=schema))
         if expected_checks != actual_checks:
             problems.append(
-                f"Check-constraint count mismatch: {table_name}: ORM={expected_checks}, DB={actual_checks}"
+                f"Check-constraint count mismatch: {table_name}: "
+                f"ORM={expected_checks}, DB={actual_checks}"
             )
 
         expected_indexes = _index_contract_from_metadata(table)
         if not include_phase6 and table_name == "audit_logs":
             expected_indexes = {
-                name: unique for name, unique in expected_indexes.items()
+                name: unique
+                for name, unique in expected_indexes.items()
                 if name not in PHASE6_ADDED_INDEXES
             }
-        actual_indexes = _index_contract_from_inspector(inspector.get_indexes(table_name, schema=schema))
+        actual_indexes = _index_contract_from_inspector(
+            inspector.get_indexes(table_name, schema=schema)
+        )
         missing_indexes = set(expected_indexes) - set(actual_indexes)
         if missing_indexes:
             problems.append(f"Missing indexes: {table_name}: {sorted(missing_indexes)}")
         for index_name in sorted(set(expected_indexes) & set(actual_indexes)):
             if expected_indexes[index_name] != actual_indexes[index_name]:
                 problems.append(
-                    f"Index uniqueness mismatch: {table_name}.{index_name}: ORM={expected_indexes[index_name]}, DB={actual_indexes[index_name]}"
+                    f"Index uniqueness mismatch: {table_name}.{index_name}: "
+                    f"ORM={expected_indexes[index_name]}, DB={actual_indexes[index_name]}"
                 )
 
     view_names = set(inspector.get_view_names(schema=schema))
@@ -200,7 +239,8 @@ def compare_live_schema(
         view_definition = inspector.get_view_definition(EXPECTED_VIEW, schema=schema) or ""
         if "inventory_reservations" not in view_definition.lower():
             problems.append(
-                f"View definition mismatch: {EXPECTED_VIEW} does not reference inventory_reservations"
+                f"View definition mismatch: {EXPECTED_VIEW} "
+                "does not reference inventory_reservations"
             )
 
     return problems
@@ -233,7 +273,9 @@ def main() -> int:
             for problem in problems:
                 print(f" - {problem}")
             return 1
-        expected_count = len(Base.metadata.tables) - (len(PHASE6_ADDED_TABLES | PHASE7_ADDED_TABLES | PHASE9_ADDED_TABLES | MVP_PART07_ADDED_TABLES) if args.phase4_baseline else 0)
+        expected_count = len(Base.metadata.tables) - (
+            len(POST_BASELINE_TABLES) if args.phase4_baseline else 0
+        )
         print(f"PASS: {expected_count} ORM tables match the live PostgreSQL schema.")
         print(f"PASS: {EXPECTED_VIEW} exists and includes inventory reservation logic.")
         print("Read-only verification complete; no application data or schema was modified.")

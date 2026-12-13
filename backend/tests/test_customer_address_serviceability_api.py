@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+
 import pytest
 from fastapi.testclient import TestClient
 
-from app.dependencies.authentication import get_current_principal
-from app.dependencies.services import get_customer_address_service, get_session_service
+from app.dependencies import (
+    get_current_principal,
+    get_customer_address_service,
+    get_session_service,
+)
+from app.errors import ResourceNotFoundError
 from app.services.delivery_serviceability import ServiceabilityResult
-from app.services.errors import ResourceNotFoundError
 
 
 class FakeService:
@@ -45,10 +49,13 @@ def test_draft_check_returns_zone_and_private_cache(app):
     with TestClient(app) as client:
         r = client.post("/api/v1/customers/me/addresses/serviceability", json=DRAFT)
     assert r.status_code == 200
-    assert r.json() == {"data": {
-        "serviceable": True, "reason": "SERVICEABLE",
-        "delivery_zone": {"id": 8, "code": "NORTH", "name": "North Zone"},
-    }}
+    assert r.json() == {
+        "data": {
+            "serviceable": True,
+            "reason": "SERVICEABLE",
+            "delivery_zone": {"id": 8, "code": "NORTH", "name": "North Zone"},
+        }
+    }
     assert fake.calls == [("draft", 17, DRAFT)]
     assert r.headers["cache-control"] == "private, no-store"
     assert r.headers["pragma"] == "no-cache"
@@ -67,7 +74,9 @@ def test_saved_check_uses_only_authenticated_customer_and_id(app):
     app.dependency_overrides.clear()
 
 
-@pytest.mark.parametrize("reason", ["OUTSIDE_DELIVERY_AREA", "COVERAGE_NOT_CONFIGURED", "AMBIGUOUS_COVERAGE"])
+@pytest.mark.parametrize(
+    "reason", ["OUTSIDE_DELIVERY_AREA", "COVERAGE_NOT_CONFIGURED", "AMBIGUOUS_COVERAGE"]
+)
 def test_unsuitable_address_returns_200_but_never_a_zone(app, reason):
     fake = FakeService(ServiceabilityResult(False, reason))
     setup(app, fake)
@@ -91,10 +100,13 @@ def test_staff_cannot_check_draft_or_saved_addresses(app, role):
     app.dependency_overrides.clear()
 
 
-@pytest.mark.parametrize("path", [
-    "/api/v1/customers/me/addresses/41/serviceability",
-    "/api/v1/customers/me/addresses/9999999/serviceability",
-])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/v1/customers/me/addresses/41/serviceability",
+        "/api/v1/customers/me/addresses/9999999/serviceability",
+    ],
+)
 def test_foreign_and_unknown_address_return_same_404(app, path):
     fake = FakeService(missing=True)
     setup(app, fake)
@@ -106,14 +118,20 @@ def test_foreign_and_unknown_address_return_same_404(app, path):
     app.dependency_overrides.clear()
 
 
-@pytest.mark.parametrize("payload", [
-    {}, {"city": ""}, {"city": "\n  "}, {"city": None},
-    {"city": "Dhaka", "user_id": 99},
-    {"city": "Dhaka", "zone_id": 12},
-    {"city": "Dhaka", "postal_code": "123!"},
-    {"city": "Dhaka", "area": "\x00hidden"},
-    {"city": "Dhaka", "postal_code": "a" * 21},
-])
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"city": ""},
+        {"city": "\n  "},
+        {"city": None},
+        {"city": "Dhaka", "user_id": 99},
+        {"city": "Dhaka", "zone_id": 12},
+        {"city": "Dhaka", "postal_code": "123!"},
+        {"city": "Dhaka", "area": "\x00hidden"},
+        {"city": "Dhaka", "postal_code": "a" * 21},
+    ],
+)
 def test_invalid_or_privileged_draft_fields_are_rejected(app, payload):
     fake = FakeService()
     setup(app, fake)
@@ -125,10 +143,13 @@ def test_invalid_or_privileged_draft_fields_are_rejected(app, payload):
     app.dependency_overrides.clear()
 
 
-@pytest.mark.parametrize("path,method", [
-    ("/api/v1/customers/me/addresses/serviceability", "post"),
-    ("/api/v1/customers/me/addresses/41/serviceability", "get"),
-])
+@pytest.mark.parametrize(
+    "path,method",
+    [
+        ("/api/v1/customers/me/addresses/serviceability", "post"),
+        ("/api/v1/customers/me/addresses/41/serviceability", "get"),
+    ],
+)
 def test_authentication_is_required(app, path, method):
     app.dependency_overrides[get_session_service] = lambda: object()
     with TestClient(app) as client:

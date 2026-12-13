@@ -1,14 +1,13 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
+from app.errors import InvalidPasswordResetTokenError
 from app.models.identity import PasswordResetToken, User
 from app.security.tokens import hash_password_reset_token
-from app.services.errors import InvalidPasswordResetTokenError
 from app.services.registration import PasswordRecoveryService
 
 
@@ -95,7 +94,7 @@ def active_user():
 
 def test_request_reset_issues_only_hashed_token_for_active_user(active_user):
     uow = FakeUnitOfWork(active_user)
-    service = PasswordRecoveryService(uow=uow, passwords=FakePasswords())
+    service = PasswordRecoveryService(uow=uow, passwords=FakePasswords(), email_outbox=Mock())
 
     result = service.request_reset(email=" CUSTOMER@example.com ")
 
@@ -113,7 +112,7 @@ def test_request_reset_issues_only_hashed_token_for_active_user(active_user):
 
 def test_request_reset_returns_generic_internal_result_for_unknown_user():
     uow = FakeUnitOfWork(None)
-    service = PasswordRecoveryService(uow=uow, passwords=FakePasswords())
+    service = PasswordRecoveryService(uow=uow, passwords=FakePasswords(), email_outbox=Mock())
 
     result = service.request_reset(email="unknown@example.com")
 
@@ -127,9 +126,9 @@ def test_request_reset_returns_generic_internal_result_for_unknown_user():
 def test_request_reset_does_not_issue_for_inactive_user(active_user):
     active_user.is_active = False
     uow = FakeUnitOfWork(active_user)
-    result = PasswordRecoveryService(uow=uow, passwords=FakePasswords()).request_reset(
-        email="customer@example.com"
-    )
+    result = PasswordRecoveryService(
+        uow=uow, passwords=FakePasswords(), email_outbox=Mock()
+    ).request_reset(email="customer@example.com")
     assert result.reset_token is None
     assert not uow.password_reset_tokens.added
     assert uow.commits == 1
@@ -146,9 +145,9 @@ def test_request_reset_invalidates_previous_unused_tokens(active_user):
     )
     uow.password_reset_tokens.tokens[old.token_hash] = old
 
-    result = PasswordRecoveryService(uow=uow, passwords=FakePasswords()).request_reset(
-        email="customer@example.com"
-    )
+    result = PasswordRecoveryService(
+        uow=uow, passwords=FakePasswords(), email_outbox=Mock()
+    ).request_reset(email="customer@example.com")
 
     assert result.reset_token is not None
     assert old.used_at is not None
@@ -175,7 +174,7 @@ def test_successful_reset_consumes_tokens_changes_password_and_revokes_sessions(
         used_at=None,
     )
     uow.password_reset_tokens.tokens[sibling.token_hash] = sibling
-    service = PasswordRecoveryService(uow=uow, passwords=FakePasswords())
+    service = PasswordRecoveryService(uow=uow, passwords=FakePasswords(), email_outbox=Mock())
 
     result = service.reset_password(raw_token=raw, new_password="correct-horse-battery-42")
 
@@ -203,7 +202,7 @@ def test_reset_uses_user_then_token_lock_order(active_user):
         used_at=None,
     )
     uow.password_reset_tokens.tokens[token.token_hash] = token
-    PasswordRecoveryService(uow=uow, passwords=FakePasswords()).reset_password(
+    PasswordRecoveryService(uow=uow, passwords=FakePasswords(), email_outbox=Mock()).reset_password(
         raw_token=raw, new_password="correct-horse-battery-42"
     )
     assert uow.users.calls == ["lock_user"]
@@ -223,9 +222,9 @@ def test_expired_reset_token_is_rejected_and_transaction_rolled_back(active_user
     uow.password_reset_tokens.tokens[token.token_hash] = token
 
     with pytest.raises(InvalidPasswordResetTokenError):
-        PasswordRecoveryService(uow=uow, passwords=FakePasswords()).reset_password(
-            raw_token=raw, new_password="correct-horse-battery-42"
-        )
+        PasswordRecoveryService(
+            uow=uow, passwords=FakePasswords(), email_outbox=Mock()
+        ).reset_password(raw_token=raw, new_password="correct-horse-battery-42")
 
     assert uow.commits == 0
     assert uow.rollbacks == 1
@@ -245,9 +244,9 @@ def test_reused_reset_token_is_rejected(active_user):
     uow.password_reset_tokens.tokens[token.token_hash] = token
 
     with pytest.raises(InvalidPasswordResetTokenError):
-        PasswordRecoveryService(uow=uow, passwords=FakePasswords()).reset_password(
-            raw_token=raw, new_password="correct-horse-battery-42"
-        )
+        PasswordRecoveryService(
+            uow=uow, passwords=FakePasswords(), email_outbox=Mock()
+        ).reset_password(raw_token=raw, new_password="correct-horse-battery-42")
 
     assert uow.rollbacks == 1
     uow.user_sessions.revoke_all_active_for_user.assert_not_called()
@@ -267,18 +266,18 @@ def test_inactive_user_cannot_reset_password(active_user):
     uow.password_reset_tokens.tokens[token.token_hash] = token
 
     with pytest.raises(InvalidPasswordResetTokenError):
-        PasswordRecoveryService(uow=uow, passwords=FakePasswords()).reset_password(
-            raw_token=raw, new_password="correct-horse-battery-42"
-        )
+        PasswordRecoveryService(
+            uow=uow, passwords=FakePasswords(), email_outbox=Mock()
+        ).reset_password(raw_token=raw, new_password="correct-horse-battery-42")
     assert uow.rollbacks == 1
 
 
 def test_malformed_reset_token_is_rejected():
     uow = FakeUnitOfWork()
     with pytest.raises(InvalidPasswordResetTokenError):
-        PasswordRecoveryService(uow=uow, passwords=FakePasswords()).reset_password(
-            raw_token="short", new_password="correct-horse-battery-42"
-        )
+        PasswordRecoveryService(
+            uow=uow, passwords=FakePasswords(), email_outbox=Mock()
+        ).reset_password(raw_token="short", new_password="correct-horse-battery-42")
     assert uow.rollbacks == 0
 
 

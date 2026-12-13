@@ -6,8 +6,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from app.dependencies.authentication import get_current_principal
-from app.dependencies.services import get_unit_of_work
+from app.dependencies import get_current_principal, get_unit_of_work
 
 
 class FakeAuditRepository:

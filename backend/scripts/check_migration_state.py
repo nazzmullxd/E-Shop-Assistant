@@ -10,7 +10,7 @@ sys.path.insert(0, str(BACKEND_ROOT))
 
 from sqlalchemy import create_engine, inspect, text  # noqa: E402
 
-from app.core.config import get_settings  # noqa: E402
+from app.config import get_settings  # noqa: E402
 
 
 def main() -> int:
@@ -24,9 +24,16 @@ def main() -> int:
         with engine.connect() as connection:
             inspector = inspect(connection)
             if not inspector.has_table("alembic_version", schema="public"):
-                print("FAIL: Alembic baseline is not stamped. Run scripts/backend/stamp-baseline.ps1 first.")
+                print(
+                    "FAIL: Alembic baseline is not stamped. From backend/, run "
+                    "python scripts/stamp_baseline.py first."
+                )
                 return 1
-            versions = connection.execute(text("SELECT version_num FROM public.alembic_version")).scalars().all()
+            versions = (
+                connection.execute(text("SELECT version_num FROM public.alembic_version"))
+                .scalars()
+                .all()
+            )
             if len(versions) != 1 or not versions[0]:
                 print(f"FAIL: expected exactly one Alembic head row; found {versions!r}.")
                 return 1

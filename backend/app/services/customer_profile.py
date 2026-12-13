@@ -1,44 +1,42 @@
 """Customer-owned profile and verified email-change use cases."""
 
 from __future__ import annotations
+
 import re
+from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Mapping
+
+from email_validator import EmailNotValidError, validate_email
+from sqlalchemy.exc import IntegrityError
+
 from app.db.unit_of_work import SqlAlchemyUnitOfWork
-from app.models.audit import AuditLog
-from app.models.identity import User, CustomerEmailChangeRequest
-from app.repositories.identity import UserRepository
-from app.security.permissions import Permission, ensure_role_has_permissions
-from app.services.errors import (
-    rollback_on_error,
-    ResourceNotFoundError,
+from app.errors import (
     AuthenticationFailedError,
     CustomerEmailChangeDeliveryUnavailableError,
     InvalidCustomerEmailChangeTokenError,
+    ResourceNotFoundError,
+    rollback_on_error,
 )
-from app.services.sessions import AuthenticatedPrincipal
-from dataclasses import dataclass
-from email_validator import EmailNotValidError, validate_email
-from sqlalchemy.exc import IntegrityError
+from app.models.audit import AuditLog
+from app.models.identity import CustomerEmailChangeRequest, User
+from app.security.passwords import PasswordManager
+from app.security.permissions import Permission, ensure_role_has_permissions
 from app.security.tokens import (
     generate_customer_email_change_token,
     hash_customer_email_change_token,
 )
-from app.security.passwords import PasswordManager
 from app.services.auth_audit import add_auth_audit_event, persist_auth_audit_event
 from app.services.email_outbox import EmailOutboxService
+from app.services.sessions import AuthenticatedPrincipal
 
 
 class CustomerProfileService:
     """Read and update only the active profile of the authenticated customer."""
 
-    def __init__(
-        self,
-        users: UserRepository,
-        uow: SqlAlchemyUnitOfWork | None = None,
-    ) -> None:
-        self.users = users
+    def __init__(self, uow: SqlAlchemyUnitOfWork) -> None:
         self.uow = uow
+        self.users = uow.users
 
     def get_own_profile(self, *, principal: AuthenticatedPrincipal) -> User:
         """Return the active profile for the authenticated customer only.
@@ -47,9 +45,7 @@ class CustomerProfileService:
         remains protected when called outside its HTTP endpoint. The repository
         query additionally constrains the row to role=customer and is_active=true.
         """
-        ensure_role_has_permissions(
-            principal.user.role, Permission.CUSTOMER_PROFILE_READ_OWN
-        )
+        ensure_role_has_permissions(principal.user.role, Permission.CUSTOMER_PROFILE_READ_OWN)
         customer = self.users.get_active_customer_by_id(principal.user.id)
         if customer is None:
             raise ResourceNotFoundError("Customer profile")
@@ -67,11 +63,7 @@ class CustomerProfileService:
         of the write transaction. Only ``full_name`` and ``phone`` are editable;
         changing a phone invalidates its previous verification timestamp.
         """
-        ensure_role_has_permissions(
-            principal.user.role, Permission.CUSTOMER_PROFILE_UPDATE_OWN
-        )
-        if self.uow is None:
-            raise RuntimeError("A Unit of Work is required for profile updates.")
+        ensure_role_has_permissions(principal.user.role, Permission.CUSTOMER_PROFILE_UPDATE_OWN)
         if not updates or not set(updates).issubset({"full_name", "phone"}):
             raise ValueError("Profile updates must contain editable fields only.")
 
@@ -210,7 +202,11 @@ class CustomerEmailChangeService:
                     session_id=principal.session.id,
                     ip_address=ip_address,
                     user_agent=user_agent,
-                    metadata={"outcome": "failure", "reason": "invalid_credentials", "request_id": request_id},
+                    metadata={
+                        "outcome": "failure",
+                        "reason": "invalid_credentials",
+                        "request_id": request_id,
+                    },
                 )
                 raise AuthenticationFailedError()
 
@@ -235,8 +231,10 @@ class CustomerEmailChangeService:
             self.uow.customer_email_change_requests.revoke_expired_for_email(
                 email=normalized_email, revoked_at=current_time
             )
-            pending_for_target = self.uow.customer_email_change_requests.get_pending_by_email_for_update(
-                email=normalized_email
+            pending_for_target = (
+                self.uow.customer_email_change_requests.get_pending_by_email_for_update(
+                    email=normalized_email
+                )
             )
             if pending_for_target is not None and pending_for_target.user_id != customer.id:
                 self._record_ineligible_request(
@@ -424,13 +422,20 @@ class CustomerEmailChangeService:
                 session_id=principal.session.id,
                 ip_address=ip_address,
                 user_agent=user_agent,
-                metadata={"outcome": "failure", "reason": "invalid_or_expired_token", "request_id": request_id},
+                metadata={
+                    "outcome": "failure",
+                    "reason": "invalid_or_expired_token",
+                    "request_id": request_id,
+                },
             )
             raise
         except IntegrityError as exc:
             self.uow.rollback()
             constraint_name = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
-            if constraint_name in {"uq_users_email_lower", "uq_customer_email_change_pending_email"}:
+            if constraint_name in {
+                "uq_users_email_lower",
+                "uq_customer_email_change_pending_email",
+            }:
                 raise InvalidCustomerEmailChangeTokenError() from None
             raise
         except Exception:

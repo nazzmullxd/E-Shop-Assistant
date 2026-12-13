@@ -1,9 +1,12 @@
 """Authentication, registration, recovery and session API contracts."""
 
 from __future__ import annotations
+
 from datetime import datetime
 from typing import Any, Literal
+
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
+
 from app.schemas.catalog import PaginationMeta
 from app.security.passwords import PasswordManager
 
@@ -227,7 +230,7 @@ class ResetPasswordRequest(BaseModel):
         return value
 
     @model_validator(mode="after")
-    def passwords_must_match(self) -> "ResetPasswordRequest":
+    def passwords_must_match(self) -> ResetPasswordRequest:
         if self.new_password != self.confirm_password:
             raise ValueError("Password confirmation does not match.")
         return self

@@ -3,11 +3,11 @@ from __future__ import annotations
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import engine_from_config, inspect, pool, text
 
-from app.core.config import get_settings
-from app.db.base import Base
 import app.models  # noqa: F401 — registers every persistent table model
+from app.config import get_settings
+from app.db.base import Base
 
 config = context.config
 if config.config_file_name is not None:
@@ -66,6 +66,22 @@ def run_migrations_online() -> None:
     with connectable.connect() as connection:
         context.configure(connection=connection, **migration_options())
         with context.begin_transaction():
+            # Adopted databases may still use Alembic's default VARCHAR(32).
+            # Existing revision identifiers exceed that length; preserve their IDs.
+            inspector = inspect(connection)
+            if inspector.has_table("alembic_version", schema="public"):
+                version_column = next(
+                    column
+                    for column in inspector.get_columns("alembic_version", schema="public")
+                    if column["name"] == "version_num"
+                )
+                if (getattr(version_column["type"], "length", None) or 64) < 64:
+                    connection.execute(
+                        text(
+                            "ALTER TABLE public.alembic_version ALTER COLUMN "
+                            "version_num TYPE VARCHAR(64)"
+                        )
+                    )
             context.run_migrations()
     connectable.dispose()
 

@@ -1,4 +1,5 @@
 """MVP 06 customer shopping-assistant retrieval, privacy and API tests."""
+
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -9,19 +10,18 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr, ValidationError
 
-from app.core.config import Settings
-from app.dependencies.authentication import get_current_principal
-from app.dependencies.services import get_customer_assistant_service
+from app.config import Settings
+from app.dependencies import get_current_principal, get_customer_assistant_service
+from app.errors import PermissionDeniedError
 from app.models.ai import AIRun
 from app.schemas.assistant import CustomerAssistantMessageRequest
+from app.services.assistant_integration import ProviderCompletion
 from app.services.customer_assistant import (
     CustomerAssistantService,
-    ProviderCompletion,
     _intent_for,
     _keywords,
     _price_bounds,
 )
-from app.services.errors import PermissionDeniedError
 
 
 def principal(role="customer", user_id=31):
@@ -36,12 +36,14 @@ def product(product_id=7, *, name="Premium Rice", price="120.00", stock="12"):
         brand="Harvest",
         category=NS(name="Rice & Grains"),
         description="Locally sourced aromatic rice.",
-        variants=[NS(
-            id=71,
-            variant_name="1 kg pack",
-            price=Decimal(price),
-            is_active=True,
-        )],
+        variants=[
+            NS(
+                id=71,
+                variant_name="1 kg pack",
+                price=Decimal(price),
+                is_active=True,
+            )
+        ],
     )
 
 
@@ -55,19 +57,29 @@ class FakeCatalog:
         rows = self.products
         search = kwargs.get("search")
         if search:
-            rows = [row for row in rows if any(
-                term in (row.name + " " + (row.description or "")).lower()
-                for term in search.lower().split()
-            )]
+            rows = [
+                row
+                for row in rows
+                if any(
+                    term in (row.name + " " + (row.description or "")).lower()
+                    for term in search.lower().split()
+                )
+            ]
         min_price, max_price = kwargs.get("min_price"), kwargs.get("max_price")
         if min_price is not None or max_price is not None:
-            rows = [row for row in rows if all(
-                (min_price is None or v.price >= min_price)
-                and (max_price is None or v.price <= max_price)
-                for v in row.variants
-            )]
+            rows = [
+                row
+                for row in rows
+                if all(
+                    (min_price is None or v.price >= min_price)
+                    and (max_price is None or v.price <= max_price)
+                    for v in row.variants
+                )
+            ]
         quantities = {variant.id: Decimal("12") for row in rows for variant in row.variants}
-        return NS(items=rows[:kwargs.get("limit", 5)], available_quantities=quantities, total=len(rows))
+        return NS(
+            items=rows[: kwargs.get("limit", 5)], available_quantities=quantities, total=len(rows)
+        )
 
 
 class FakeSession:
@@ -104,7 +116,11 @@ class FakeOrders:
 
     def get_for_customer_by_order_number(self, *, order_number, customer_id):
         self.by_number_calls.append((order_number, customer_id))
-        if self.order and self.order.order_number == order_number and self.order.customer_id == customer_id:
+        if (
+            self.order
+            and self.order.order_number == order_number
+            and self.order.customer_id == customer_id
+        ):
             return self.order
         return None
 
@@ -138,8 +154,14 @@ class FakeAssistantRepository:
 
     def create_conversation(self, *, customer_id, title):
         now = datetime.now(UTC)
-        row = NS(id=self.next_conversation_id, customer_id=customer_id, title=title,
-                 created_at=now, updated_at=now, last_message_at=now)
+        row = NS(
+            id=self.next_conversation_id,
+            customer_id=customer_id,
+            title=title,
+            created_at=now,
+            updated_at=now,
+            last_message_at=now,
+        )
         self.next_conversation_id += 1
         self.conversations[row.id] = row
         self.messages[row.id] = []
@@ -157,8 +179,14 @@ class FakeAssistantRepository:
 
     def append_message(self, *, conversation, role, content, metadata=None):
         now = datetime.now(UTC)
-        row = NS(id=self.next_message_id, conversation_id=conversation.id, role=role,
-                 content=content, message_metadata=metadata or {}, created_at=now)
+        row = NS(
+            id=self.next_message_id,
+            conversation_id=conversation.id,
+            role=role,
+            content=content,
+            message_metadata=metadata or {},
+            created_at=now,
+        )
         self.next_message_id += 1
         self.messages[conversation.id].append(row)
         conversation.updated_at = conversation.last_message_at = now
@@ -167,7 +195,7 @@ class FakeAssistantRepository:
     def list_conversations(self, *, customer_id, limit=20, offset=0):
         rows = [row for row in self.conversations.values() if row.customer_id == customer_id]
         rows.sort(key=lambda row: row.last_message_at, reverse=True)
-        selected = rows[offset:offset + limit]
+        selected = rows[offset : offset + limit]
         return [(row, len(self.messages[row.id])) for row in selected], len(rows)
 
     def delete_owned_conversation(self, *, conversation_id, customer_id):
@@ -278,14 +306,23 @@ def test_product_recommendation_uses_featured_products_when_no_search_term():
 
 
 def test_product_budget_is_applied_to_server_catalog_results():
-    service, _, catalog = make_service(products=[product(price="120"), product(8, name="Budget Rice", price="80")])
+    service, _, catalog = make_service(
+        products=[product(price="120"), product(8, name="Budget Rice", price="80")]
+    )
     result = service.reply(principal=principal(), message="Show rice under 100 taka")
     assert result.products
-    assert all(variant.price <= Decimal("100") for item in result.products for variant in item.variants)
+    assert all(
+        variant.price <= Decimal("100") for item in result.products for variant in item.variants
+    )
 
 
 def test_faq_uses_published_knowledge_and_returns_source_reference():
-    article = NS(id=14, title="Cash on delivery", category="Payments", content="Cash is collected when the order is delivered.")
+    article = NS(
+        id=14,
+        title="Cash on delivery",
+        category="Payments",
+        content="Cash is collected when the order is delivered.",
+    )
     service, uow, _ = make_service(articles=[article])
     result = service.reply(principal=principal(), message="What is your cash on delivery policy?")
     assert result.intent == "faq"
@@ -303,10 +340,16 @@ def test_faq_does_not_invent_policy_when_no_published_article_matches():
 
 def test_explicit_order_lookup_is_scoped_to_authenticated_customer():
     order = NS(
-        id=90, customer_id=31, order_number="COD-ABCD1234", status="out_for_delivery",
-        payment_status="unpaid", total_amount=Decimal("540.00"), currency="BDT",
+        id=90,
+        customer_id=31,
+        order_number="COD-ABCD1234",
+        status="out_for_delivery",
+        payment_status="unpaid",
+        total_amount=Decimal("540.00"),
+        currency="BDT",
         created_at=datetime(2026, 11, 19, tzinfo=UTC),
-        recipient_phone_snapshot="01700000000", address_line1_snapshot="Private address",
+        recipient_phone_snapshot="01700000000",
+        address_line1_snapshot="Private address",
     )
     service, uow, _ = make_service(order=order)
     result = service.reply(principal=principal(user_id=31), message="Track order COD-ABCD1234")
@@ -319,8 +362,13 @@ def test_explicit_order_lookup_is_scoped_to_authenticated_customer():
 
 def test_order_lookup_without_number_uses_only_latest_owned_order():
     order = NS(
-        id=90, customer_id=31, order_number="COD-ABCD1234", status="delivered",
-        payment_status="paid", total_amount=Decimal("540.00"), currency="BDT",
+        id=90,
+        customer_id=31,
+        order_number="COD-ABCD1234",
+        status="delivered",
+        payment_status="paid",
+        total_amount=Decimal("540.00"),
+        currency="BDT",
         created_at=datetime(2026, 11, 19, tzinfo=UTC),
     )
     service, uow, _ = make_service(order=order)
@@ -331,8 +379,13 @@ def test_order_lookup_without_number_uses_only_latest_owned_order():
 
 def test_foreign_or_missing_order_is_not_disclosed():
     foreign_order = NS(
-        id=90, customer_id=99, order_number="COD-ABCD1234", status="delivered",
-        payment_status="paid", total_amount=Decimal("540.00"), currency="BDT",
+        id=90,
+        customer_id=99,
+        order_number="COD-ABCD1234",
+        status="delivered",
+        payment_status="paid",
+        total_amount=Decimal("540.00"),
+        currency="BDT",
         created_at=datetime(2026, 11, 19, tzinfo=UTC),
     )
     service, _, _ = make_service(order=foreign_order)
@@ -344,10 +397,16 @@ def test_foreign_or_missing_order_is_not_disclosed():
 def test_provider_receives_only_authorized_bounded_context():
     provider = FakeProvider()
     order = NS(
-        id=90, customer_id=31, order_number="COD-ABCD1234", status="processing",
-        payment_status="unpaid", total_amount=Decimal("540.00"), currency="BDT",
+        id=90,
+        customer_id=31,
+        order_number="COD-ABCD1234",
+        status="processing",
+        payment_status="unpaid",
+        total_amount=Decimal("540.00"),
+        currency="BDT",
         created_at=datetime(2026, 11, 19, tzinfo=UTC),
-        recipient_phone_snapshot="01700000000", address_line1_snapshot="Secret address",
+        recipient_phone_snapshot="01700000000",
+        address_line1_snapshot="Secret address",
     )
     service, _, _ = make_service(
         order=order,
@@ -365,8 +424,13 @@ def test_provider_receives_only_authorized_bounded_context():
 
 def test_provider_failure_degrades_to_grounded_fallback():
     order = NS(
-        id=90, customer_id=31, order_number="COD-ABCD1234", status="processing",
-        payment_status="unpaid", total_amount=Decimal("540.00"), currency="BDT",
+        id=90,
+        customer_id=31,
+        order_number="COD-ABCD1234",
+        status="processing",
+        payment_status="unpaid",
+        total_amount=Decimal("540.00"),
+        currency="BDT",
         created_at=datetime(2026, 11, 19, tzinfo=UTC),
     )
     service, _, _ = make_service(
@@ -394,7 +458,6 @@ def test_request_schema_strips_whitespace_and_rejects_extra_or_empty_fields():
 
 
 def test_customer_assistant_http_endpoint_is_private_authenticated_and_customer_only(app):
-    from app.dependencies.services import get_customer_assistant_service
 
     service, _, _ = make_service()
     app.dependency_overrides[get_current_principal] = lambda: principal()
@@ -414,15 +477,18 @@ def test_customer_assistant_http_endpoint_is_private_authenticated_and_customer_
 
 
 def test_openai_provider_returns_none_without_api_key():
-    from app.services.customer_assistant import OpenAICompatibleProvider
+    from app.services.assistant_integration import OpenAICompatibleProvider
 
     provider = OpenAICompatibleProvider(settings(ai_provider="openai_compatible"))
     assert provider.generate(system_prompt="system", user_message="hello", context={}) is None
 
 
-def test_openai_compatible_provider_builds_bounded_request_without_exposing_context_elsewhere(monkeypatch):
+def test_openai_compatible_provider_builds_bounded_request_without_exposing_context_elsewhere(
+    monkeypatch,
+):
     import json
-    from app.services.customer_assistant import OpenAICompatibleProvider
+
+    from app.services.assistant_integration import OpenAICompatibleProvider
 
     captured = {}
 
@@ -434,11 +500,13 @@ def test_openai_compatible_provider_builds_bounded_request_without_exposing_cont
             return False
 
         def read(self, size=-1):
-            return json.dumps({
-                "model": "test-model",
-                "choices": [{"message": {"content": "Grounded answer."}}],
-                "usage": {"prompt_tokens": 9, "completion_tokens": 4},
-            }).encode()
+            return json.dumps(
+                {
+                    "model": "test-model",
+                    "choices": [{"message": {"content": "Grounded answer."}}],
+                    "usage": {"prompt_tokens": 9, "completion_tokens": 4},
+                }
+            ).encode()
 
     def fake_urlopen(request, timeout):
         captured["url"] = request.full_url
@@ -448,13 +516,15 @@ def test_openai_compatible_provider_builds_bounded_request_without_exposing_cont
         return FakeResponse()
 
     monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
-    provider = OpenAICompatibleProvider(settings(
-        ai_provider="openai_compatible",
-        ai_api_key=SecretStr("secret-test-key"),
-        ai_base_url="https://provider.example/v1",
-        ai_model="test-model",
-        ai_timeout_seconds=6,
-    ))
+    provider = OpenAICompatibleProvider(
+        settings(
+            ai_provider="openai_compatible",
+            ai_api_key=SecretStr("secret-test-key"),
+            ai_base_url="https://provider.example/v1",
+            ai_model="test-model",
+            ai_timeout_seconds=6,
+        )
+    )
     result = provider.generate(
         system_prompt="system",
         user_message="show rice",

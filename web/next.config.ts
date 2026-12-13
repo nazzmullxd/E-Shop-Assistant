@@ -1,5 +1,5 @@
 import type { NextConfig } from 'next';
-import { apiRewrite, resolveApiOrigin } from './config/api-origin.ts';
+import { apiRewrite, resolveApiOrigin } from './api-origin.ts';
 
 // Rewrites are resolved on the Next.js server, NOT in the browser.
 // Docker uses private DNS; Vercel requires an explicit HTTPS backend.
@@ -10,11 +10,18 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   output: 'standalone',
   async rewrites() {
-    return {beforeFiles: [
-      ...(upstream ? [apiRewrite(upstream), {source: '/media/:path*', destination: `${upstream}/media/:path*`}] : []),
-      {source: '/index.html', destination: '/_compat/bridge.html'},
-      {source: '/manager.html', destination: '/_compat/bridge.html'},
-    ]};
+    return {
+      beforeFiles: [
+        ...(upstream
+          ? [
+              apiRewrite(upstream),
+              { source: '/media/:path*', destination: `${upstream}/media/:path*` },
+            ]
+          : []),
+        { source: '/index.html', destination: '/_compat/bridge.html' },
+        { source: '/manager.html', destination: '/_compat/bridge.html' },
+      ],
+    };
   },
   async headers() {
     return [
@@ -26,8 +33,16 @@ const nextConfig: NextConfig = {
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
         ],
       },
-      ...['/verify-email', '/reset-password', '/accept-staff-invitation', '/account/verify-email-change',
-        '/verify-email/index.html', '/index.html', '/manager.html', '/_compat/bridge.html'].map(source => ({
+      ...[
+        '/verify-email',
+        '/reset-password',
+        '/accept-staff-invitation',
+        '/account/verify-email-change',
+        '/verify-email/index.html',
+        '/index.html',
+        '/manager.html',
+        '/_compat/bridge.html',
+      ].map(source => ({
         source,
         headers: [
           { key: 'Referrer-Policy', value: 'no-referrer' },

@@ -1,5 +1,5 @@
-import {ManagementAgent} from '@/components/manager/management-agent';
+import { ManagementAgent } from '@/features/assistant/management-agent';
 
 export default function Page() {
-  return <ManagementAgent/>;
+  return <ManagementAgent />;
 }

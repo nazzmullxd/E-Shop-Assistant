@@ -111,6 +111,7 @@ class ProductAdminListResponse(BaseModel):
     data: list[ProductAdminRead]
     pagination: PaginationMeta
 
+
 Slug = str
 
 UnitCode = Literal["piece", "pack", "dozen", "g", "kg", "ml", "l", "bottle", "can", "box"]
@@ -176,7 +177,9 @@ class CategoryCreateRequest(_StrictRequest):
 
 
 class CategoryUpdateRequest(_PatchRequest):
-    non_nullable_patch_fields: ClassVar[frozenset[str]] = frozenset({"name", "sort_order", "is_featured", "is_active"})
+    non_nullable_patch_fields: ClassVar[frozenset[str]] = frozenset(
+        {"name", "sort_order", "is_featured", "is_active"}
+    )
 
     name: str | None = Field(default=None, min_length=1, max_length=120)
     parent_id: int | None = Field(default=None, gt=0)
@@ -202,7 +205,9 @@ class ProductCreateRequest(_StrictRequest):
 
 
 class ProductUpdateRequest(_PatchRequest):
-    non_nullable_patch_fields: ClassVar[frozenset[str]] = frozenset({"name", "is_perishable", "requires_expiry_tracking", "is_featured"})
+    non_nullable_patch_fields: ClassVar[frozenset[str]] = frozenset(
+        {"name", "is_perishable", "requires_expiry_tracking", "is_featured"}
+    )
 
     name: str | None = Field(default=None, min_length=1, max_length=180)
     category_id: int | None = Field(default=None, gt=0)
@@ -225,7 +230,9 @@ class VariantCreateRequest(_StrictRequest):
     barcode: str | None = Field(default=None, min_length=1, max_length=80)
     variant_name: str = Field(min_length=1, max_length=150)
     unit_code: UnitCode
-    package_content_quantity: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=3)
+    package_content_quantity: Decimal | None = Field(
+        default=None, gt=0, max_digits=12, decimal_places=3
+    )
     package_content_unit_code: PackageUnitCode | None = None
     price: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
     compare_at_price: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
@@ -235,7 +242,7 @@ class VariantCreateRequest(_StrictRequest):
     is_active: bool = False
 
     @model_validator(mode="after")
-    def validate_package_and_price(self) -> "VariantCreateRequest":
+    def validate_package_and_price(self) -> VariantCreateRequest:
         if (self.package_content_quantity is None) != (self.package_content_unit_code is None):
             raise ValueError("Package quantity and unit must be supplied together.")
         if self.unit_code == "pack" and self.package_content_quantity is None:
@@ -246,13 +253,26 @@ class VariantCreateRequest(_StrictRequest):
 
 
 class VariantUpdateRequest(_PatchRequest):
-    non_nullable_patch_fields: ClassVar[frozenset[str]] = frozenset({"sku", "variant_name", "unit_code", "price", "reorder_level", "allow_fractional_quantity", "is_default", "is_active"})
+    non_nullable_patch_fields: ClassVar[frozenset[str]] = frozenset(
+        {
+            "sku",
+            "variant_name",
+            "unit_code",
+            "price",
+            "reorder_level",
+            "allow_fractional_quantity",
+            "is_default",
+            "is_active",
+        }
+    )
 
     sku: str | None = Field(default=None, min_length=1, max_length=80)
     barcode: str | None = Field(default=None, min_length=1, max_length=80)
     variant_name: str | None = Field(default=None, min_length=1, max_length=150)
     unit_code: UnitCode | None = None
-    package_content_quantity: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=3)
+    package_content_quantity: Decimal | None = Field(
+        default=None, gt=0, max_digits=12, decimal_places=3
+    )
     package_content_unit_code: PackageUnitCode | None = None
     price: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
     compare_at_price: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)

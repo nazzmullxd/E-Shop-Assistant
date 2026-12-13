@@ -11,7 +11,9 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Final
 
-from app.services.errors import PermissionDeniedError
+from app.errors import PermissionDeniedError
+
+STAFF_ROLES = frozenset({"support", "inventory", "manager", "super_admin"})
 
 
 class Permission(StrEnum):
@@ -84,8 +86,6 @@ class Permission(StrEnum):
     EXPORT_CUSTOMERS = "exports.customers"
     EXPORT_INVENTORY = "exports.inventory"
     EXPORT_SUPPORT = "exports.support"
-
-
 
 
 CUSTOMER_PERMISSIONS: Final[frozenset[Permission]] = frozenset(
@@ -227,21 +227,4 @@ def ensure_role_has_any_permission(role: str, *permissions: Permission | str) ->
     if not permissions:
         raise ValueError("At least one permission is required.")
     if not any(role_has_permission(role, permission) for permission in permissions):
-        raise PermissionDeniedError()
-
-
-def ensure_resource_owner(
-    *,
-    actor_id: int,
-    resource_owner_id: int,
-    role: str,
-    own_permission: Permission | str,
-) -> None:
-    """Enforce customer-owned resource access in a service/use case.
-
-    Staff access to customer resources must use a separate permission check and
-    a repository query constrained to the assigned/authorized business context;
-    this helper intentionally grants no staff-wide bypass.
-    """
-    if actor_id != resource_owner_id or not role_has_permission(role, own_permission):
         raise PermissionDeniedError()

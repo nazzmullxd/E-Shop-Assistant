@@ -11,7 +11,7 @@ from typing import Any
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from app.core.config import Settings
+from app.config import Settings
 
 AAD = b"eshop-assistant-email-outbox:v1"
 SUPPORTED_TEMPLATES = {

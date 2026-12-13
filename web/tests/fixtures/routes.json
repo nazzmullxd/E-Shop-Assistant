@@ -7,12 +7,12 @@
   {
     "next": "/account",
     "domain": "customer",
-    "source": "src/app/(customer)/account/page.tsx"
+    "source": "src/app/(customer)/(protected)/account/page.tsx"
   },
   {
     "next": "/account/security",
     "domain": "customer",
-    "source": "src/app/(customer)/account/security/page.tsx"
+    "source": "src/app/(customer)/(protected)/account/security/page.tsx"
   },
   {
     "next": "/account/verify-email-change",
@@ -22,22 +22,22 @@
   {
     "next": "/addresses",
     "domain": "customer",
-    "source": "src/app/(customer)/addresses/page.tsx"
+    "source": "src/app/(customer)/(protected)/addresses/page.tsx"
   },
   {
     "next": "/assistant",
     "domain": "customer",
-    "source": "src/app/(customer)/assistant/page.tsx"
+    "source": "src/app/(customer)/(protected)/assistant/page.tsx"
   },
   {
     "next": "/cart",
     "domain": "customer",
-    "source": "src/app/(customer)/cart/page.tsx"
+    "source": "src/app/(customer)/(protected)/cart/page.tsx"
   },
   {
     "next": "/checkout",
     "domain": "customer",
-    "source": "src/app/(customer)/checkout/page.tsx"
+    "source": "src/app/(customer)/(protected)/checkout/page.tsx"
   },
   {
     "next": "/forgot-password",
@@ -52,12 +52,12 @@
   {
     "next": "/orders/[id]",
     "domain": "customer",
-    "source": "src/app/(customer)/orders/[id]/page.tsx"
+    "source": "src/app/(customer)/(protected)/orders/[id]/page.tsx"
   },
   {
     "next": "/orders",
     "domain": "customer",
-    "source": "src/app/(customer)/orders/page.tsx"
+    "source": "src/app/(customer)/(protected)/orders/page.tsx"
   },
   {
     "next": "/",
@@ -87,7 +87,7 @@
   {
     "next": "/support",
     "domain": "customer",
-    "source": "src/app/(customer)/support/page.tsx"
+    "source": "src/app/(customer)/(protected)/support/page.tsx"
   },
   {
     "next": "/verify-email",

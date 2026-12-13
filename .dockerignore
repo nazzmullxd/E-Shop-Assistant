@@ -10,6 +10,11 @@
 **/.pytest_cache
 **/.ruff_cache
 **/.mypy_cache
+**/.cache
+**/.turbo
+**/.coverage*
+**/coverage
+**/htmlcov
 **/.venv
 **/*.pyc
 **/*.tsbuildinfo

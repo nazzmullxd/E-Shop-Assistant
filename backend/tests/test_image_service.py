@@ -1,17 +1,16 @@
 """Product image service transaction, ownership, primary and audit tests."""
+
 from __future__ import annotations
 
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy.exc import IntegrityError
 
-from app.core.exceptions import AppError
+from app.errors import AppError, BusinessConflictError, PermissionDeniedError, ResourceNotFoundError
 from app.models.catalog import ProductImage
 from app.schemas.catalog_admin import ProductImageMetadataUpdateRequest
 from app.services.catalog_admin_media import ProductImageAdministrationService
-from app.services.errors import BusinessConflictError, PermissionDeniedError, ResourceNotFoundError
 from app.services.media_storage import LocalMediaStore, ValidatedImage
 
 NOW = datetime(2026, 11, 18, tzinfo=UTC)
@@ -22,9 +21,15 @@ def principal(role="manager"):
 
 
 def item(image_id, *, product_id=7, order=0, primary=False, key=None):
-    return ProductImage(id=image_id, product_id=product_id, sort_order=order,
-                        alt_text="a", is_primary=primary, created_at=NOW,
-                        storage_key=key or "legacy-key")
+    return ProductImage(
+        id=image_id,
+        product_id=product_id,
+        sort_order=order,
+        alt_text="a",
+        is_primary=primary,
+        created_at=NOW,
+        storage_key=key or "legacy-key",
+    )
 
 
 class FakeImageRepo:
@@ -33,11 +38,15 @@ class FakeImageRepo:
         self.next_id = 99
 
     def list_for_product(self, product_id):
-        return sorted([v for v in self.images if v.product_id == product_id],
-                      key=lambda v: (v.sort_order, v.id))
+        return sorted(
+            [v for v in self.images if v.product_id == product_id],
+            key=lambda v: (v.sort_order, v.id),
+        )
 
     def get_for_product(self, product_id, image_id):
-        return next((v for v in self.images if v.id == image_id and v.product_id == product_id), None)
+        return next(
+            (v for v in self.images if v.id == image_id and v.product_id == product_id), None
+        )
 
     def get_public_image(self, image_id):
         return next((v for v in self.images if v.id == image_id and v.product_id == 7), None)
@@ -57,8 +66,9 @@ class FakeImageRepo:
 class FakeUow:
     def __init__(self, images=None, role="manager"):
         self.product = SimpleNamespace(id=7, updated_at=NOW)
-        self.products = SimpleNamespace(locks=0, lock_catalog_writes=self.lock,
-                                        get_admin_detail=self.get_product)
+        self.products = SimpleNamespace(
+            locks=0, lock_catalog_writes=self.lock, get_admin_detail=self.get_product
+        )
         self.product_images = FakeImageRepo(images)
         self.users = SimpleNamespace(get_active_by_id=self.user, get_by_id_for_update=self.user)
         self.role = role
@@ -101,13 +111,16 @@ IMAGE = ValidatedImage(b"safely-encoded", "png", "image/png")
 
 def test_first_image_is_primary_and_secure_object(tmp_path):
     service, uow, store = setup(tmp_path)
-    created = service.create_image(principal=principal(), product_id=7, image=IMAGE,
-                                   alt_text="Pasta", is_primary=False)
+    created = service.create_image(
+        principal=principal(), product_id=7, image=IMAGE, alt_text="Pasta", is_primary=False
+    )
     assert created.is_primary and created.id == 99
     assert (store.root / created.storage_key).read_bytes() == IMAGE.content
     assert uow.commits == 1 and uow.rollbacks == 0 and uow.products.locks == 1
     assert uow.audit[0].action == "catalog.product_image.created"
-    assert "storage_key" not in str(uow.audit[0].after_data) and "Pasta" not in str(uow.audit[0].after_data)
+    assert "storage_key" not in str(uow.audit[0].after_data) and "Pasta" not in str(
+        uow.audit[0].after_data
+    )
 
 
 def test_adding_nonprimary_image_preserves_current_primary(tmp_path):
@@ -128,8 +141,12 @@ def test_primary_switch_demotes_before_promoting_new_image(tmp_path):
 def test_update_primary_switch_preserves_single_primary(tmp_path):
     first, second = item(12, primary=True), item(13, order=1)
     service, uow, _ = setup(tmp_path, [first, second])
-    service.update_image(principal=principal(), product_id=7, image_id=13,
-                         payload=ProductImageMetadataUpdateRequest(is_primary=True, sort_order=-1))
+    service.update_image(
+        principal=principal(),
+        product_id=7,
+        image_id=13,
+        payload=ProductImageMetadataUpdateRequest(is_primary=True, sort_order=-1),
+    )
     assert not first.is_primary and second.is_primary and second.sort_order == -1
     assert uow.commits == 1
 
@@ -137,24 +154,36 @@ def test_update_primary_switch_preserves_single_primary(tmp_path):
 def test_explicit_primary_demotion_promotes_next_sorted_image(tmp_path):
     first, second = item(12, primary=True), item(13, order=10)
     service, uow, _ = setup(tmp_path, [first, second])
-    service.update_image(principal=principal(), product_id=7, image_id=12,
-                         payload=ProductImageMetadataUpdateRequest(is_primary=False))
+    service.update_image(
+        principal=principal(),
+        product_id=7,
+        image_id=12,
+        payload=ProductImageMetadataUpdateRequest(is_primary=False),
+    )
     assert not first.is_primary and second.is_primary and uow.commits == 1
 
 
 def test_only_primary_cannot_be_demoted(tmp_path):
     service, uow, _ = setup(tmp_path, [item(12, primary=True)])
     with pytest.raises(BusinessConflictError):
-        service.update_image(principal=principal(), product_id=7, image_id=12,
-                             payload=ProductImageMetadataUpdateRequest(is_primary=False))
+        service.update_image(
+            principal=principal(),
+            product_id=7,
+            image_id=12,
+            payload=ProductImageMetadataUpdateRequest(is_primary=False),
+        )
     assert uow.commits == 0 and uow.rollbacks == 1
 
 
 def test_empty_metadata_rejected_before_locks(tmp_path):
     service, uow, _ = setup(tmp_path, [item(12)])
     with pytest.raises(AppError):
-        service.update_image(principal=principal(), product_id=7, image_id=12,
-                             payload=ProductImageMetadataUpdateRequest())
+        service.update_image(
+            principal=principal(),
+            product_id=7,
+            image_id=12,
+            payload=ProductImageMetadataUpdateRequest(),
+        )
     assert uow.products.locks == 0
 
 
@@ -207,8 +236,12 @@ def test_cross_product_image_access_returns_not_found(tmp_path, operation):
         elif operation == "delete":
             service.delete_image(principal=principal(), product_id=7, image_id=12)
         else:
-            service.update_image(principal=principal(), product_id=7, image_id=12,
-                                 payload=ProductImageMetadataUpdateRequest(alt_text="updated"))
+            service.update_image(
+                principal=principal(),
+                product_id=7,
+                image_id=12,
+                payload=ProductImageMetadataUpdateRequest(alt_text="updated"),
+            )
     assert uow.commits == 0
 
 

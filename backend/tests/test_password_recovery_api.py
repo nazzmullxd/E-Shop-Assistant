@@ -3,8 +3,8 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from app.dependencies.services import get_password_recovery_service
-from app.services.errors import InvalidPasswordResetTokenError
+from app.dependencies import get_password_recovery_service
+from app.errors import InvalidPasswordResetTokenError
 from app.services.registration import PasswordResetCompleted, PasswordResetRequestResult
 
 
@@ -102,7 +102,10 @@ def test_reset_password_returns_success_and_queues_security_notice_transactional
     assert response.headers["cache-control"] == "no-store"
     assert "eshop_refresh" in response.headers.get("set-cookie", "")
     assert "pr_" not in response.text
-    assert "password" not in response.text.lower() or "password has been reset" in response.text.lower()
+    assert (
+        "password" not in response.text.lower()
+        or "password has been reset" in response.text.lower()
+    )
     assert service.calls[0][0] == "reset"
     assert service.calls[0][1]["raw_token"] == "pr_" + "t" * 64
     assert service.calls[0][1]["new_password"] == "correct-horse-battery-42"

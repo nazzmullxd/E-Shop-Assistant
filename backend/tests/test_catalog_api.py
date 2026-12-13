@@ -4,10 +4,10 @@ from decimal import Decimal
 
 from fastapi.testclient import TestClient
 
-from app.dependencies.services import get_catalog_service
+from app.dependencies import get_catalog_service
+from app.errors import InvalidCatalogFilterError, ResourceNotFoundError
 from app.models.catalog import Category, Product, ProductImage, ProductVariant
 from app.services.catalog import CategoryDetail, CategoryWithCount, ProductPage
-from app.services.errors import InvalidCatalogFilterError, ResourceNotFoundError
 
 
 class FakeCatalogService:
@@ -239,8 +239,12 @@ def test_public_catalog_reads_are_not_cached_between_category_mutations(app) -> 
     fake = FakeCatalogService()
     install_catalog_service(app, fake)
     with TestClient(app) as client:
-        for path in ("/api/v1/categories", "/api/v1/categories/fresh-vegetables",
-                     "/api/v1/products", "/api/v1/products/local-tomato"):
+        for path in (
+            "/api/v1/categories",
+            "/api/v1/categories/fresh-vegetables",
+            "/api/v1/products",
+            "/api/v1/products/local-tomato",
+        ):
             response = client.get(path)
             assert response.status_code == 200
             assert response.headers["cache-control"] == "no-store"
